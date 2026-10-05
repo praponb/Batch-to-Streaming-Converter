@@ -1,0 +1,14 @@
+# โมเดล v6 สำหรับ Ollama บน Ubuntu (CPU): base 4-bit + adapters_7b_v6 ที่ fuse แบบ --dequantize แปลงเป็น GGUF f16 แล้ว quantize เป็น Q8_0
+# quantize ด้วย llama-quantize (Ollama 0.34 quantize ได้เฉพาะ safetensors) แล้ว: ollama create batch2stream:v6-q8 -f Modelfile
+FROM ./b2s-7b-v6-Q8_0.gguf
+
+# ChatML ให้ตรงกับ chat template ของ Qwen2.5 ที่ใช้ตอนเทรน (webapp ส่ง system prompt มาเองทุกครั้ง)
+TEMPLATE """{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+"""
+
+PARAMETER stop "<|im_start|>"
+PARAMETER stop "<|im_end|>"
+PARAMETER temperature 0.2
+PARAMETER num_ctx 4096

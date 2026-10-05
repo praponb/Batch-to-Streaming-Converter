@@ -1,0 +1,18 @@
+[Unit]
+Description=Batch-to-Streaming web app (FastAPI on 127.0.0.1:8100, model via Ollama)
+After=network-online.target ollama.service
+Wants=ollama.service
+
+[Service]
+User=prapon
+WorkingDirectory=/home/prapon/batch2stream
+Environment=B2S_MODEL_URL=http://127.0.0.1:11434
+Environment=B2S_MODEL_NAME=batch2stream:v6-q8
+Environment=B2S_MODEL_HEALTH_PATH=/api/version
+Environment=B2S_READ_TIMEOUT=300
+ExecStart=/home/prapon/batch2stream/.venv/bin/uvicorn webapp.app:app --host 127.0.0.1 --port 8100
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
