@@ -85,6 +85,8 @@ batch2streaming-mlx/
 ├── benchmark_report_v6.md        # Validated benchmark report for v6 (19/20)
 ├── benchmark_report_v2_validated.md  # Same validated benchmark for v2 (0/15)
 ├── webapp/                       # Web UI + API for batch2stream.praponb.com
+├── CLAUDE.md                     # Operating guide: environments, retraining workflow, deployment, gotchas
+├── WORKLOG.md                    # History of changes, results per model version, open items
 └── README.md
 ```
 
