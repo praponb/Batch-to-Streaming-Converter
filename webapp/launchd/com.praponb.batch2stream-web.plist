@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+	<dict>
+		<key>Label</key>
+		<string>com.praponb.batch2stream-web</string>
+		<key>ProgramArguments</key>
+		<array>
+			<string>/Users/praponb/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx/webapp/run_web.sh</string>
+		</array>
+		<key>RunAtLoad</key>
+		<true/>
+		<key>KeepAlive</key>
+		<true/>
+		<key>ThrottleInterval</key>
+		<integer>10</integer>
+		<key>StandardOutPath</key>
+		<string>/Users/praponb/Library/Logs/batch2stream-web.log</string>
+		<key>StandardErrorPath</key>
+		<string>/Users/praponb/Library/Logs/batch2stream-web.log</string>
+	</dict>
+</plist>

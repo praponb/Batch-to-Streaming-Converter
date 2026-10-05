@@ -1,0 +1,77 @@
+[
+  {
+    "output": "```sql\n-- Apache Flink SQL Tumbling Window Pipeline\nCREATE TEMPORARY VIEW v_kafka_transactions_raw AS\nSELECT \n    merchant_id,\n    amount,\n    tx_time,\n    WATERMARK FOR tx_time AS tx_time - INTERVAL '1 MINUTE'\nFROM kafka_transactions_raw;\n\nSELECT merchant_id, window_start, window_end, COUNT(*) AS tx_cnt, SUM(amount) AS total_val\nFROM TABLE(\n    TUMBLE(TABLE v_kafka_transactions_raw, DESCRIPTOR(tx_time), INTERVAL '10 MINUTE')\n)\nGROUP BY merchant_id, window_start, window_end;\n```",
+    "elapsed": 7.251651048660278,
+    "tokens": 122
+  },
+  {
+    "output": "```sql\n-- Apache Flink SQL Sliding/Hopping Window Pipeline\nCREATE TEMPORARY VIEW v_kafka_iot_telemetry AS\nSELECT \n    device_id,\n    temperature,\n    recorded_at,\n    WATERMARK FOR recorded_at AS recorded_at - INTERVAL '2 MINUTE'\nFROM kafka_iot_telemetry;\n\nSELECT\n    device_id,\n    window_start,\n    window_end,\n    AVG(temperature) AS avg_temp,\n    MAX(temperature) AS max_temp\nFROM TABLE(\n    HOP(TABLE v_kafka_iot_telemetry, DESCRIPTOR(recorded_at), INTERVAL '5 MINUTE', INTERVAL '1 HOUR')\n)\nGROUP BY device_id, window_start, window_end;\n```",
+    "elapsed": 8.17732310295105,
+    "tokens": 146
+  },
+  {
+    "output": "```sql\n-- Apache Flink Deduplication / Top-1 Pipeline\nCREATE TEMPORARY VIEW v_kafka_clickstream AS\nSELECT \n    session_id,\n    user_id,\n    page_count,\n    event_time,\n    WATERMARK FOR event_time AS event_time - INTERVAL '1 MINUTE'\nFROM kafka_clickstream;\n\nSELECT \n    session_id,\n    user_id,\n    page_count,\n    event_time\nFROM (\n    SELECT *,\n        ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY event_time DESC) AS row_num\n    FROM v_kafka_clickstream\n)\nWHERE row_num = 1;\n```",
+    "elapsed": 7.243042707443237,
+    "tokens": 128
+  },
+  {
+    "output": "```sql\n-- Apache Flink Temporal Table Enrichment Join\nCREATE TEMPORARY VIEW v_kafka_orders AS\nSELECT \n    order_id,\n    customer_id,\n    order_total,\n    order_timestamp,\n    WATERMARK FOR order_timestamp AS order_timestamp - INTERVAL '1 MINUTE'\nFROM kafka_orders;\n\nSELECT \n    s.order_id,\n    s.order_total,\n    d.tier,\n    d.country\nFROM v_kafka_orders AS s\nJOIN dim_customers FOR SYSTEM_TIME AS OF s.order_timestamp AS d\n    ON s.customer_id = d.customer_id;\n```",
+    "elapsed": 6.791121959686279,
+    "tokens": 119
+  },
+  {
+    "output": "```python\nfrom pyspark.sql import SparkSession\nfrom pyspark.sql.functions import col, window, count, avg\n\nspark = SparkSession.builder.appName('Stream_User_Activity').getOrCreate()\n\nstreaming_df = (spark.readStream\n    .format('kafka')\n    .option('subscribe', 'kafka_user_activity')\n    .load()\n    .withWatermark('created_at', '2 minute')\n    .groupBy(\n        window(col('created_at'), '15 minute'),\n        col('account_id')\n    )\n    .agg(\n        count('*').alias('total_count'),\n        avg(col('duration_sec')).alias('avg_val')\n    ))\n\nquery = (streaming_df.writeStream\n    .outputMode('append')\n    .format('delta')\n    .option('checkpointLocation', '/mnt/checkpoints/kafka_user_activity')\n    .start('/mnt/datalake/kafka_user_activity_aggregated'))\n```",
+    "elapsed": 10.450838804244995,
+    "tokens": 191
+  },
+  {
+    "output": "```python\nfrom pyspark.sql.functions import expr\n\nleft_stream = (spark.readStream.table('transactions')\n    .withWatermark('tx_time', '1 minute'))\n\nright_stream = (spark.readStream.table('status_events')\n    .withWatermark('status_time', '1 minute'))\n\njoined_stream = left_stream.join(\n    right_stream,\n    expr(\"\"\"\n        left_stream.account_id = right_stream.account_id AND\n        created_at >= CURRENT_DATE - 1 AND\n        updated_at >= CURRENT_DATE - 1\n    \"\"\"),\n    'inner'\n)\n```",
+    "elapsed": 6.64522910118103,
+    "tokens": 116
+  },
+  {
+    "output": "```python\nfrom pyspark.sql.functions import col\n\n# Load static dimensional reference table\nstatic_dim_df = spark.read.table('dim_merchants')\n\n# Streaming DataFrame\nstreaming_df = spark.readStream.table('transactions')\n\n# Stream-to-Static lookup join\nenriched_stream = streaming_df.join(\n    static_dim_df,\n    streaming_df['merchant_id'] == static_dim_df['merchant_id'],\n    'left_outer'\n).select(\n    streaming_df['tx_id'],\n    streaming_df['amount'],\n    static_dim_df['category']\n)\n```",
+    "elapsed": 6.476322174072266,
+    "tokens": 113
+  },
+  {
+    "output": "```sql\n-- Apache Flink SQL Tumbling Window Pipeline\nCREATE TEMPORARY VIEW v_kafka_clickstream AS\nSELECT \n    user_id,\n    page_count,\n    event_time,\n    WATERMARK FOR event_time AS event_time - INTERVAL '1 MINUTE'\nFROM kafka_clickstream;\n\nSELECT user_id, window_start, window_end, COUNT(*) AS event_count\nFROM TABLE(\n    TUMBLE(TABLE v_kafka_clickstream, DESCRIPTOR(event_time), INTERVAL '5 MINUTE')\n)\nGROUP BY user_id, window_start, window_end;\n```",
+    "elapsed": 6.4470250606536865,
+    "tokens": 115
+  },
+  {
+    "output": "```sql\n-- Apache Flink SQL Sliding/Hopping Window Pipeline\nCREATE TEMPORARY VIEW v_kafka_energy_readings AS\nSELECT \n    meter_id,\n    kwh,\n    reading_time,\n    WATERMARK FOR reading_time AS reading_time - INTERVAL '15 SECOND'\nFROM kafka_energy_readings;\n\nSELECT\n    meter_id,\n    window_start,\n    window_end,\n    SUM(kwh) AS total_kwh,\n    AVG(kwh) AS avg_kwh\nFROM TABLE(\n    HOP(TABLE v_kafka_energy_readings, DESCRIPTOR(reading_time), INTERVAL '10 MINUTE', INTERVAL '30 MINUTE')\n)\nGROUP BY meter_id, window_start, window_end;\n```",
+    "elapsed": 8.305896043777466,
+    "tokens": 146
+  },
+  {
+    "output": "```sql\n-- Apache Flink Deduplication / Top-1 Pipeline\nCREATE TEMPORARY VIEW v_kafka_shipment_status AS\nSELECT \n    shipment_id,\n    status,\n    updated_at,\n    WATERMARK FOR updated_at AS updated_at - INTERVAL '1 MINUTE'\nFROM kafka_shipment_status;\n\nSELECT \n    shipment_id,\n    status,\n    updated_at\nFROM (\n    SELECT \n        shipment_id,\n        status,\n        updated_at,\n        ROW_NUMBER() OVER (PARTITION BY shipment_id ORDER BY updated_at DESC) AS row_num\n    FROM v_kafka_shipment_status\n)\nWHERE row_num = 1;\n```",
+    "elapsed": 7.462403059005737,
+    "tokens": 132
+  },
+  {
+    "output": "```sql\n-- Apache Flink Temporal Table Enrichment Join\nCREATE TEMPORARY VIEW v_kafka_bike_rentals AS\nSELECT \n    rental_id,\n    station_id,\n    duration_min,\n    rental_time,\n    WATERMARK FOR rental_time AS rental_time - INTERVAL '1 MINUTE'\nFROM kafka_bike_rentals;\n\nSELECT \n    s.rental_id,\n    s.duration_min,\n    d.city,\n    d.capacity\nFROM v_kafka_bike_rentals AS s\nJOIN dim_stations FOR SYSTEM_TIME AS OF s.rental_time AS d\n    ON s.station_id = d.station_id;\n```",
+    "elapsed": 7.4271910190582275,
+    "tokens": 131
+  },
+  {
+    "output": "```python\nfrom pyspark.sql import SparkSession\nfrom pyspark.sql.functions import col, window, count, sum, max\n\nspark = SparkSession.builder.appName('Stream_Energy_Readings').getOrCreate()\n\nstreaming_df = (spark.readStream\n    .format('kafka')\n    .option('subscribe', 'kafka_energy_readings')\n    .load()\n    .withWatermark('reading_time', '45 second')\n    .groupBy(\n        window(col('reading_time'), '20 minute'),\n        col('meter_id')\n    )\n    .agg(\n        sum(col('kwh')).alias('total_kwh'),\n        max(col('kwh')).alias('peak_kwh')\n    ))\n\nquery = (streaming_df.writeStream\n    .outputMode('append')\n    .format('delta')\n    .option('checkpointLocation', '/mnt/checkpoints/kafka_energy_readings')\n    .start('/mnt/datalake/kafka_energy_readings_aggregated'))\n```",
+    "elapsed": 11.055083990097046,
+    "tokens": 203
+  },
+  {
+    "output": "```python\nfrom pyspark.sql.functions import expr\n\nleft_stream = (spark.readStream.table('cart_events')\n    .withWatermark('cart_time', '2 minute'))\n\nright_stream = (spark.readStream.table('checkouts')\n    .withWatermark('checkout_time', '30 minute'))\n\njoined_stream = left_stream.join(\n    right_stream,\n    expr(\"\"\"\n        left_stream.session_id = right_stream.session_id AND\n        created_at >= cart_time AND\n        created_at <= cart_time + interval 30 minutes\n    \"\"\"),\n    'inner'\n)\n```",
+    "elapsed": 6.899892091751099,
+    "tokens": 118
+  },
+  {
+    "output": "```python\nfrom pyspark.sql.functions import expr\n\nleft_stream = (spark.readStream.table('batch_payments')\n    .withWatermark('tx_time', '2 minute'))\n\nright_stream = (spark.readStream.table('stream_status_events')\n    .withWatermark('created_at', '2 minute'))\n\njoined_stream = left_stream.join(\n    right_stream,\n    expr(\"\"\"\n        left_stream.account_id = right_stream.account_id AND\n        created_at >= tx_time AND\n        created_at <= tx_time + interval 30 minutes\n    \"\"\"),\n    'inner'\n)\n```",
+    "elapsed": 6.733821392059326,
+    "tokens": 118
+  },
+  {
+    "output": "```python\nfrom pyspark.sql.functions import col\n\n# Load static dimensional reference table\nstatic_dim_df = spark.read.table('dim_zones')\n\n# Streaming DataFrame\nstreaming_df = spark.readStream.table('rides')\n\n# Stream-to-Static lookup join\nenriched_stream = streaming_df.join(\n    static_dim_df,\n    streaming_df['zone_id'] == static_dim_df['zone_id'],\n    'left_outer'\n).select(\n    streaming_df['ride_id'],\n    streaming_df['fare'],\n    static_dim_df['borough']\n)\n```",
+    "elapsed": 6.396421194076538,
+    "tokens": 111
+  }
+]

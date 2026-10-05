@@ -1,0 +1,132 @@
+STAGE bench_v5 12:02
+[gen] ID1   210 tok   13.1s  Flink tumbling window
+[gen] ID2   230 tok   13.9s  Flink hopping window
+[gen] ID3   225 tok   13.5s  Flink deduplication
+[gen] ID4   340 tok   20.1s  Flink temporal join
+[gen] ID5   321 tok   18.9s  PySpark window aggregation
+[gen] ID6   460 tok   26.8s  PySpark stream-stream join
+[gen] ID7   317 tok   18.7s  PySpark stream-static join
+[gen] HO1   211 tok   12.6s  Flink tumble, loose prompt, no watermark
+[gen] HO2   231 tok   13.8s  Flink hop, new table, unseen intervals
+[gen] HO3   213 tok   12.8s  Flink dedup, new table
+[gen] HO4   353 tok   21.0s  Flink temporal join, new tables
+[gen] HO5   334 tok   19.7s  PySpark window, lowercase one-line SQL
+[gen] HO6   494 tok   28.8s  PySpark stream-stream, new tables + gap
+[gen] HO7   495 tok   29.0s  PySpark stream-stream, no time columns given
+[gen] HO9   487 tok   28.3s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  486 tok   28.2s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  364 tok   21.4s  Flink temporal join, no time columns
+[gen] HO12  489 tok   28.4s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  227 tok   13.6s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   315 tok   18.5s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `order_time` cannot be resolved. Did you mean one of the following? [`order_id`, `order_total`, 
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[FAIL] HO12 valid=True  checks=4/5  
+[FAIL] HO13 valid=True  checks=1/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 17/20  -> benchmark_report_v5.md
+STAGE train_v6 12:10
+STAGE bench_v6 13:34
+[gen] ID1   210 tok   12.9s  Flink tumbling window
+[gen] ID2   230 tok   13.8s  Flink hopping window
+[gen] ID3   223 tok   13.3s  Flink deduplication
+[gen] ID4   340 tok   20.0s  Flink temporal join
+[gen] ID5   321 tok   18.9s  PySpark window aggregation
+[gen] ID6   460 tok   26.8s  PySpark stream-stream join
+[gen] ID7   317 tok   18.7s  PySpark stream-static join
+[gen] HO1   211 tok   12.6s  Flink tumble, loose prompt, no watermark
+[gen] HO2   230 tok   13.8s  Flink hop, new table, unseen intervals
+[gen] HO3   213 tok   12.8s  Flink dedup, new table
+[gen] HO4   353 tok   20.7s  Flink temporal join, new tables
+[gen] HO5   334 tok   19.6s  PySpark window, lowercase one-line SQL
+[gen] HO6   452 tok   26.5s  PySpark stream-stream, new tables + gap
+[gen] HO7   495 tok   28.8s  PySpark stream-stream, no time columns given
+[gen] HO9   487 tok   28.3s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  508 tok   29.5s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  363 tok   21.4s  Flink temporal join, no time columns
+[gen] HO12  496 tok   31.3s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  212 tok   13.1s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   315 tok   19.0s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `event_time` cannot be resolved. Did you mean one of the following? [`order_id`, `order_total`, 
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[PASS] HO12 valid=True  checks=5/5  
+[PASS] HO13 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 19/20  -> benchmark_report_v6.md
+STAGE bench_v6_600 13:42
+[gen] ID1   210 tok   13.4s  Flink tumbling window
+[gen] ID2   230 tok   14.0s  Flink hopping window
+[gen] ID3   223 tok   13.4s  Flink deduplication
+[gen] ID4   340 tok   20.0s  Flink temporal join
+[gen] ID5   321 tok   18.9s  PySpark window aggregation
+[gen] ID6   456 tok   26.6s  PySpark stream-stream join
+[gen] ID7   317 tok   18.7s  PySpark stream-static join
+[gen] HO1   211 tok   12.5s  Flink tumble, loose prompt, no watermark
+[gen] HO2   230 tok   13.7s  Flink hop, new table, unseen intervals
+[gen] HO3   213 tok   12.8s  Flink dedup, new table
+[gen] HO4   353 tok   20.7s  Flink temporal join, new tables
+[gen] HO5   334 tok   19.7s  PySpark window, lowercase one-line SQL
+[gen] HO6   452 tok   26.5s  PySpark stream-stream, new tables + gap
+[gen] HO7   495 tok   28.7s  PySpark stream-stream, no time columns given
+[gen] HO9   486 tok   28.4s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  485 tok   28.3s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  363 tok   21.3s  Flink temporal join, no time columns
+[gen] HO12  474 tok   27.6s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  212 tok   12.8s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   315 tok   18.6s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `event_time` cannot be resolved. Did you mean one of the following? [`order_id`, `order_total`, 
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[PASS] HO12 valid=True  checks=5/5  
+[PASS] HO13 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 19/20  -> ckpt_eval/report_v6_600.md
+SITE restarted 13:49
+PIPELINE DONE 13:49

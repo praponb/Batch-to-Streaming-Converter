@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch2Stream</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232563eb'/><path d='M7 11h10M7 16h14M7 21h18' stroke='white' stroke-width='3' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" media="(prefers-color-scheme: light)" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
+<link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f1f3f6; --border: #e2e5ea;
+    --text: #15181d; --muted: #5d6573; --accent: #2563eb; --accent-text: #ffffff;
+    --ok: #16a34a; --warn: #d97706; --err: #dc2626;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1116; --surface: #161b22; --surface-2: #1d232c; --border: #2a313c;
+      --text: #e6e9ee; --muted: #9aa4b2; --accent: #4f8cff; --accent-text: #0b1220;
+      --ok: #3fb950; --warn: #e3a008; --err: #f85149;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    max-width: 1280px; margin: 0 auto; padding: 20px 16px 8px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
+  .brand p { margin: 0; color: var(--muted); font-size: 13px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.busy { background: var(--warn); } .dot.off { background: var(--err); }
+  main {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px;
+    max-width: 1280px; margin: 0 auto; padding: 8px 16px 16px;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  }
+  label, .label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row .field { flex: 1 1 140px; }
+  select, input, textarea {
+    font: inherit; color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; width: 100%;
+  }
+  select:focus, input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  textarea { resize: vertical; }
+  textarea.code { font-family: var(--mono); font-size: 13px; min-height: 180px; }
+  textarea.req { min-height: 72px; font-size: 14px; }
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
+  .seg button {
+    font: inherit; font-size: 14px; border: 0; background: transparent; color: var(--muted);
+    padding: 6px 14px; border-radius: 6px; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+  .link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+  .label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .out-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .badge { font-size: 12px; font-family: var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); }
+  pre {
+    margin: 0; min-height: 360px; max-height: 70vh; overflow: auto;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 14px;
+  }
+  pre code.hljs { background: transparent; padding: 0; font-family: var(--mono); font-size: 13px; line-height: 1.55; }
+  .placeholder { color: var(--muted); font-family: inherit; }
+  .stats { font-size: 13px; color: var(--muted); min-height: 20px; }
+  .stats.err { color: var(--err); }
+  .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  footer { max-width: 1280px; margin: 0 auto; padding: 0 16px 24px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M7 11h10M7 16h14M7 21h18" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>
+    <div>
+      <h1>Batch → Streaming Converter</h1>
+      <p>Qwen2.5-Coder-7B + LoRA (adapters_7b_v6) on Apple Silicon</p>
+    </div>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="status-text">Checking model…</span></div>
+</header>
+
+<main>
+  <section class="card" aria-label="Input">
+    <div class="field">
+      <span class="label">Target</span>
+      <div class="seg" role="group" aria-label="Target framework">
+        <button type="button" data-target="flink" aria-pressed="true">Apache Flink SQL</button>
+        <button type="button" data-target="pyspark" aria-pressed="false">PySpark Streaming</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="pattern">Pattern</label>
+      <select id="pattern"></select>
+    </div>
+
+    <div class="row" id="params"></div>
+
+    <div class="field">
+      <div class="label-row">
+        <label for="requirement">Requirement</label>
+        <button type="button" class="link" id="reset-req" hidden>Reset to template</button>
+      </div>
+      <textarea id="requirement" class="req" spellcheck="false"></textarea>
+    </div>
+
+    <div class="field">
+      <div class="label-row">
+        <label for="sql">Batch SQL</label>
+        <button type="button" class="link" id="load-example">Load example</button>
+      </div>
+      <textarea id="sql" class="code" spellcheck="false" placeholder="SELECT user_id, COUNT(*) AS event_count&#10;FROM clickstream&#10;WHERE event_time >= CURRENT_DATE - 1&#10;GROUP BY user_id;"></textarea>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn primary" id="convert">Convert</button>
+      <span class="hint">⌘/Ctrl + Enter</span>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Output">
+    <div class="out-head">
+      <span class="label">Streaming pipeline</span>
+      <div class="actions">
+        <span class="badge" id="lang-badge">—</span>
+        <button type="button" class="btn" id="stop" hidden>Stop</button>
+        <button type="button" class="btn" id="copy" disabled>Copy</button>
+      </div>
+    </div>
+    <pre><code id="output" class="hljs"><span class="placeholder">Generated code will stream here.</span></code></pre>
+    <div class="stats" id="stats"></div>
+  </section>
+</main>
+
+<footer>Output is generated by a fine-tuned model trained on synthetic data. Review it before you use it in production.</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { patterns: {}, target: "flink", reqDirty: false, controller: null, code: "", lang: "" };
+
+function patternKeys(target) {
+  return Object.keys(state.patterns).filter((k) => state.patterns[k].target === target);
+}
+
+function renderPatternOptions() {
+  const sel = $("pattern");
+  sel.innerHTML = "";
+  for (const k of patternKeys(state.target)) sel.add(new Option(state.patterns[k].label, k));
+  sel.add(new Option("Custom requirement", "custom"));
+  renderParams();
+}
+
+function renderParams() {
+  const box = $("params");
+  box.innerHTML = "";
+  const p = state.patterns[$("pattern").value];
+  const fields = p ? p.fields : {};
+  for (const [name, spec] of Object.entries(fields)) {
+    const wrap = document.createElement("div");
+    wrap.className = "field";
+    const id = "param-" + name;
+    const label = document.createElement("label");
+    label.htmlFor = id;
+    label.textContent = name === "key" ? "Dedup key" : name;
+    let input;
+    if (Array.isArray(spec)) {
+      input = document.createElement("select");
+      for (const v of spec) input.add(new Option(v, v));
+      const def = p.example.params[name];
+      if (def) input.value = def;
+    } else {
+      input = document.createElement("input");
+      input.value = p.example.params[name] || "";
+      input.spellcheck = false;
+    }
+    input.id = id;
+    input.dataset.param = name;
+    input.addEventListener("input", () => fillRequirement());
+    wrap.append(label, input);
+    box.append(wrap);
+  }
+  box.hidden = !Object.keys(fields).length;
+  state.reqDirty = false;
+  fillRequirement();
+}
+
+function currentParams() {
+  const out = {};
+  for (const el of document.querySelectorAll("[data-param]")) out[el.dataset.param] = el.value.trim();
+  return out;
+}
+
+function fillRequirement(force = false) {
+  const key = $("pattern").value;
+  const req = $("requirement");
+  if (key === "custom") {
+    if (!state.reqDirty) req.value = "";
+    req.placeholder = "Requirement: Convert this batch SQL to …";
+    $("reset-req").hidden = true;
+    return;
+  }
+  if (state.reqDirty && !force) return;
+  const params = currentParams();
+  req.value = state.patterns[key].template.replace(/\{(\w+)\}/g, (_, n) => params[n] || `{${n}}`);
+  state.reqDirty = false;
+  $("reset-req").hidden = true;
+}
+
+function setTarget(target) {
+  state.target = target;
+  for (const b of document.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.target === target));
+  renderPatternOptions();
+}
+
+function loadExample() {
+  const key = $("pattern").value;
+  const p = state.patterns[key] || state.patterns[patternKeys(state.target)[0]];
+  if (key === "custom") {
+    $("pattern").value = patternKeys(state.target)[0];
+    renderParams();
+  }
+  for (const el of document.querySelectorAll("[data-param]")) {
+    const v = p.example.params[el.dataset.param];
+    if (v) el.value = v;
+  }
+  fillRequirement(true);
+  $("sql").value = p.example.sql;
+}
+
+// ดึงโค้ดออกจาก ```lang ... ``` (ระหว่าง stream อาจยังไม่มี fence ปิด)
+function extractCode(text) {
+  const m = text.match(/```(\w+)?\n?([\s\S]*?)(```|$)/);
+  if (!m) return { lang: "", code: text };
+  return { lang: (m[1] || "").toLowerCase(), code: m[2] };
+}
+
+function renderOutput(raw, streaming) {
+  const { lang, code } = extractCode(raw);
+  const language = hljs.getLanguage(lang) ? lang : (state.target === "pyspark" ? "python" : "sql");
+  state.code = code.replace(/\s+$/, "");
+  state.lang = language;
+  const out = $("output");
+  out.innerHTML = hljs.highlight(code, { language }).value;
+  out.classList.toggle("cursor", streaming);
+  $("lang-badge").textContent = language;
+}
+
+function setRunning(running) {
+  $("convert").disabled = running;
+  $("stop").hidden = !running;
+  $("copy").disabled = running || !state.code;
+}
+
+async function convert() {
+  const sql = $("sql").value.trim();
+  const requirement = $("requirement").value.trim();
+  if (!sql || !requirement) {
+    $("stats").className = "stats err";
+    $("stats").textContent = !sql ? "Paste a batch SQL query first." : "Requirement is empty.";
+    return;
+  }
+  state.controller = new AbortController();
+  state.code = "";
+  setRunning(true);
+  $("stats").className = "stats";
+  $("stats").textContent = "Generating…";
+  $("output").innerHTML = "";
+  $("output").classList.add("cursor");
+  let raw = "";
+  try {
+    const res = await fetch("/api/convert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pattern: $("pattern").value, requirement, sql }),
+      signal: state.controller.signal,
+    });
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        if (!line.startsWith("data: ")) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.type === "queued") $("stats").textContent = "Waiting for another request to finish…";
+        else if (ev.type === "delta") {
+          raw += ev.text;
+          renderOutput(raw, true);
+          $("stats").textContent = "Generating…";
+        } else if (ev.type === "done") {
+          const parts = [`${ev.elapsed}s`];
+          if (ev.tokens) parts.unshift(`${ev.tokens} tokens`);
+          if (ev.tps) parts.push(`${ev.tps} tok/s`);
+          $("stats").textContent = parts.join(" · ");
+        } else if (ev.type === "error") {
+          $("stats").className = "stats err";
+          $("stats").textContent = ev.message;
+        }
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") $("stats").textContent = "Stopped.";
+    else { $("stats").className = "stats err"; $("stats").textContent = e.message; }
+  } finally {
+    if (raw) renderOutput(raw, false);
+    else $("output").classList.remove("cursor");
+    state.controller = null;
+    setRunning(false);
+    checkHealth();
+  }
+}
+
+async function checkHealth() {
+  try {
+    const h = await (await fetch("/api/health")).json();
+    const dot = $("dot");
+    dot.className = "dot " + (h.model !== "ok" ? "off" : h.busy ? "busy" : "ok");
+    const status = h.model !== "ok" ? "Model offline" : h.busy ? "Model busy" : "Model ready";
+    $("status-text").textContent = h.user ? `${status} · ${h.user}` : status;
+  } catch {
+    $("dot").className = "dot off";
+    $("status-text").textContent = "Server unreachable";
+  }
+}
+
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => setTarget(b.dataset.target)));
+$("pattern").addEventListener("change", renderParams);
+$("requirement").addEventListener("input", () => {
+  state.reqDirty = true;
+  $("reset-req").hidden = $("pattern").value === "custom";
+});
+$("reset-req").addEventListener("click", () => fillRequirement(true));
+$("load-example").addEventListener("click", loadExample);
+$("convert").addEventListener("click", convert);
+$("stop").addEventListener("click", () => state.controller && state.controller.abort());
+$("copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(state.code);
+  $("copy").textContent = "Copied";
+  setTimeout(() => ($("copy").textContent = "Copy"), 1200);
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !state.controller) convert();
+});
+
+(async () => {
+  state.patterns = await (await fetch("/api/patterns")).json();
+  setTarget("flink");
+  loadExample();
+  checkHealth();
+  setInterval(checkHealth, 15000);
+})();
+</script>
+</body>
+</html>

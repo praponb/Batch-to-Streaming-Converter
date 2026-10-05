@@ -1,0 +1,81 @@
+STAGE train_v5 10:15
+STAGE bench_v5 11:40
+[gen] ID1   210 tok   13.3s  Flink tumbling window
+[gen] ID2   230 tok   15.0s  Flink hopping window
+[gen] ID3   225 tok   14.6s  Flink deduplication
+[gen] ID4   340 tok   21.0s  Flink temporal join
+[gen] ID5   321 tok   19.6s  PySpark window aggregation
+[gen] ID6   460 tok   27.8s  PySpark stream-stream join
+[gen] ID7   317 tok   19.3s  PySpark stream-static join
+[gen] HO1   211 tok   13.0s  Flink tumble, loose prompt, no watermark
+[gen] HO2   231 tok   14.4s  Flink hop, new table, unseen intervals
+[gen] HO3   213 tok   13.4s  Flink dedup, new table
+[gen] HO4   353 tok   21.5s  Flink temporal join, new tables
+[gen] HO5   334 tok   20.6s  PySpark window, lowercase one-line SQL
+[gen] HO6   494 tok   30.4s  PySpark stream-stream, new tables + gap
+[gen] HO7   495 tok   29.9s  PySpark stream-stream, no time columns given
+[gen] HO9   487 tok   29.4s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  486 tok   29.6s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  364 tok   22.3s  Flink temporal join, no time columns
+[gen] HO8   315 tok   19.2s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `order_time` cannot be resolved. Did you mean one of the following? [`order_id`, `order_total`, 
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 17/18  -> benchmark_report_v5.md
+STAGE bench_v5_600 11:47
+[gen] ID1   210 tok   13.2s  Flink tumbling window
+[gen] ID2   230 tok   13.8s  Flink hopping window
+[gen] ID3   223 tok   13.6s  Flink deduplication
+[gen] ID4   340 tok   20.1s  Flink temporal join
+[gen] ID5   321 tok   18.9s  PySpark window aggregation
+[gen] ID6   441 tok   25.7s  PySpark stream-stream join
+[gen] ID7   317 tok   18.9s  PySpark stream-static join
+[gen] HO1   211 tok   12.8s  Flink tumble, loose prompt, no watermark
+[gen] HO2   230 tok   14.2s  Flink hop, new table, unseen intervals
+[gen] HO3   213 tok   13.3s  Flink dedup, new table
+[gen] HO4   353 tok   21.6s  Flink temporal join, new tables
+[gen] HO5   334 tok   20.3s  PySpark window, lowercase one-line SQL
+[gen] HO6   471 tok   28.6s  PySpark stream-stream, new tables + gap
+[gen] HO7   472 tok   28.3s  PySpark stream-stream, no time columns given
+[gen] HO9   466 tok   27.9s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  467 tok   27.8s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  344 tok   20.7s  Flink temporal join, no time columns
+[gen] HO8   315 tok   19.1s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `order_time` cannot be resolved. Did you mean one of the following? [`order_id`, `order_total`, 
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 17/18  -> ckpt_eval/report_v5_600.md
+SITE restarted 11:53
+PIPELINE DONE 11:53
