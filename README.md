@@ -17,7 +17,7 @@ A specialized LLM fine-tuning and inference pipeline optimized for Apple Silicon
 - [Evaluation & Benchmarking](#evaluation--benchmarking)
 - [Deployment & Serving](#deployment--serving)
 - [Web App (batch2stream.praponb.com)](#web-app-batch2streampraponbcom)
-- [Hardware Benchmarks (Apple Silicon)](#hardware-benchmarks-apple-silicon)
+- [Hardware Benchmarks](#hardware-benchmarks)
 - [License](#license)
 
 ## Overview
@@ -60,10 +60,10 @@ batch2streaming-mlx/
 ├── adapters_7b_v3/               # LoRA adapters for Qwen2.5-Coder-7B-Instruct-4bit (trained on data_v3/)
 ├── adapters_7b_v4/               # Experimental: v3 continued on data_v4 (fixes HO7, but regresses on some column names)
 ├── adapters_7b_v5/               # LoRA adapters trained from scratch on data_v5/
-├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — served by the web app
+├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — served by the web app (as GGUF Q8_0 on Ubuntu)
 ├── batch2streaming-3b-fused/     # Merged Hugging Face format model directory
 ├── batch2streaming-3b.gguf       # GGUF (q8_0) export of the fused 3B model for Ollama
-├── llama.cpp/                    # llama.cpp checkout used for GGUF conversion
+├── llama.cpp/                    # llama.cpp checkout used for GGUF conversion (also copied to the Ubuntu server for llama-quantize)
 ├── prepare_dataset.py            # Initial prototype dataset generator (creates data/; legacy, has the v2 bugs)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v6/)
 ├── lora_config_7b_v3.yaml        # Training config for adapters_7b_v3
@@ -83,8 +83,11 @@ batch2streaming-mlx/
 ├── benchmark_report_v4.md        # Validated benchmark report for v4 (15/18)
 ├── benchmark_report_v5.md        # Validated benchmark report for v5 (17/20)
 ├── benchmark_report_v6.md        # Validated benchmark report for v6 (19/20)
+├── benchmark_report_v6_ubuntu_q8.md  # v6 as GGUF Q8_0 on Ollama (Ubuntu CPU), the served build (19/20)
+├── benchmark_report_v6_ubuntu_q4.md  # v6 as GGUF Q4_K_M (18/20: HO6 regression, not deployed)
 ├── benchmark_report_v2_validated.md  # Same validated benchmark for v2 (0/15)
 ├── webapp/                       # Web UI + API for batch2stream.praponb.com
+│   └── ubuntu/                   # Ubuntu deployment (Ollama Modelfile, systemd units, install/cutover scripts)
 ├── CLAUDE.md                     # Operating guide: environments, retraining workflow, deployment, gotchas
 ├── WORKLOG.md                    # History of changes, results per model version, open items
 └── README.md
@@ -280,12 +283,12 @@ curl http://localhost:11434/api/generate -d '{
 
 ## Web App (batch2stream.praponb.com)
 
-A private web UI that serves the 7B v6 model (`Qwen2.5-Coder-7B-Instruct-4bit` + `adapters_7b_v6`) from this Mac through a Cloudflare Tunnel, protected by Cloudflare Access.
+A private web UI for the 7B v6 model. It runs on an Ubuntu server (CPU only) behind a Cloudflare Tunnel and is protected by Cloudflare Access. For serving, `adapters_7b_v6` is merged into the base model and converted to a GGUF Q8_0 file for Ollama. That build scores the same 19/20 on `benchmark.py` as the MLX adapter.
 
 ```text
-Browser ──> Cloudflare Access (email OTP) ──> Tunnel ──> 127.0.0.1:8100  FastAPI (UI + /api)
-                                                                │
-                                                                └──> 127.0.0.1:8080  mlx_lm.server (7B-4bit + adapters_7b_v6)
+Browser ──> Cloudflare Access (email OTP) ──> Tunnel batch2stream ──> Ubuntu 127.0.0.1:8100  FastAPI (UI + /api)
+                                                                              │
+                                                                              └──> 127.0.0.1:11434  Ollama  batch2stream:v6-q8 (GGUF Q8_0)
 ```
 
 | File | Purpose |
@@ -294,7 +297,8 @@ Browser ──> Cloudflare Access (email OTP) ──> Tunnel ──> 127.0.0.1:8
 | `webapp/prompts.py` | System prompt and per-pattern requirement templates matching `generate_dataset_10k.py` |
 | `webapp/static/index.html` | Single-page UI (target, pattern, window/watermark options, streaming highlighted output) |
 | `webapp/run_model.sh` / `webapp/run_web.sh` | Start the model server (port 8080) and web app (port 8100), localhost only |
-| `webapp/launchd/*.plist` | LaunchAgents that keep both services running |
+| `webapp/launchd/*.plist` | LaunchAgents that keep both services running on a Mac (local / rollback) |
+| `webapp/ubuntu/` | Ubuntu deployment: Ollama `Modelfile`, systemd units for the web app and tunnel connector, `install.sh` (run with sudo on the server), `cutover_mac.sh` |
 
 ### Run locally
 
@@ -306,7 +310,19 @@ B2S_REQUIRE_ACCESS=0 ./webapp/run_web.sh                 # terminal 2, then open
 
 `/api/*` and `/` return `403` unless the `Cf-Access-Authenticated-User-Email` header (added by Cloudflare Access) is present. Set `B2S_REQUIRE_ACCESS=0` to skip this check for local testing.
 
-### Run as services
+### Run as services (Ubuntu)
+
+```bash
+# 1. on the Mac: fuse + convert (see CLAUDE.md "Deploying a new adapter to Ubuntu"), copy webapp/ and the GGUF to ~/batch2stream
+# 2. on the server
+cd ~/batch2stream/model && ollama create batch2stream:v6-q8 -f Modelfile
+sudo ~/batch2stream/webapp/ubuntu/install.sh      # batch2stream-web + cloudflared-batch2stream systemd units
+journalctl -u batch2stream-web -f
+```
+
+The `batch2stream` tunnel runs as its own `cloudflared-batch2stream` service. It is separate from any other tunnel on the server. Run only one connector for it at a time.
+
+### Run as services (Mac, MLX)
 
 ```bash
 cp webapp/launchd/com.praponb.batch2stream-*.plist ~/Library/LaunchAgents/
@@ -315,9 +331,7 @@ launchctl load ~/Library/LaunchAgents/com.praponb.batch2stream-web.plist
 tail -f ~/Library/Logs/batch2stream-*.log
 ```
 
-A dedicated Cloudflare Tunnel (`batch2stream`, run by the `com.cloudflare.cloudflared` LaunchDaemon) routes `batch2stream.praponb.com` to `http://localhost:8100` (see `~/.cloudflared/config.yml`). The site is only reachable while this Mac is awake and online.
-
-## Hardware Benchmarks (Apple Silicon)
+## Hardware Benchmarks
 
 | Model Profile | Quantization | Task | Peak Memory | Generation Speed | Platform |
 |---|---|---|---|---|---|
@@ -326,6 +340,7 @@ A dedicated Cloudflare Tunnel (`batch2stream`, run by the `com.cloudflare.cloudf
 | Qwen 2.5 Coder 7B | 4-bit | Inference (Batch=1) | ~4.8 GB | ~20.2 tok/s | MacBook Air M2 (16GB) |
 | Qwen 2.5 Coder 7B (v3) | 4-bit | QLoRA Training (BS=1, 16 layers, rank 16) | — | ~45–55 tok/s (training) | MacBook Air M2 (16GB) |
 | Qwen 2.5 Coder 7B (v6) | 4-bit | Inference via web app | — | ~15 tok/s | MacBook Air M2 (16GB) |
+| Qwen 2.5 Coder 7B (v6) | GGUF Q8_0 (Ollama) | Inference via web app | ~8.5 GB | ~2.4 tok/s | Ryzen 5 PRO 3400G, CPU only (Ubuntu) |
 
 ## License
 

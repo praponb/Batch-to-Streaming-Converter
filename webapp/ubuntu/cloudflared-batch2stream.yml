@@ -1,0 +1,7 @@
+tunnel: 0644141d-f671-490f-a0f9-4f34fe6fe69f
+credentials-file: /etc/cloudflared-batch2stream/0644141d-f671-490f-a0f9-4f34fe6fe69f.json
+
+ingress:
+  - hostname: batch2stream.praponb.com
+    service: http://localhost:8100
+  - service: http_status:404

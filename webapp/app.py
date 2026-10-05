@@ -12,6 +12,11 @@ from pydantic import BaseModel, Field
 from webapp.prompts import PATTERNS, build_messages
 
 MODEL_URL = os.environ.get("B2S_MODEL_URL", "http://127.0.0.1:8080")
+# ค่าเริ่มต้นสำหรับ mlx_lm.server บน Mac; เซิร์ฟเวอร์ Ubuntu ใช้ Ollama ซึ่งต้องระบุชื่อโมเดลและไม่มี /health
+MODEL_NAME = os.environ.get("B2S_MODEL_NAME")
+MODEL_HEALTH_PATH = os.environ.get("B2S_MODEL_HEALTH_PATH", "/health")
+# CPU ช้ากว่า Apple GPU มาก (โหลดโมเดล + ประมวลผล prompt ก่อน token แรก)
+READ_TIMEOUT = float(os.environ.get("B2S_READ_TIMEOUT", "120"))
 # ตั้งเป็น "0" เพื่อทดสอบบนเครื่อง (ข้ามการตรวจ header จาก Cloudflare Access)
 REQUIRE_ACCESS = os.environ.get("B2S_REQUIRE_ACCESS", "1") != "0"
 ACCESS_HEADER = "cf-access-authenticated-user-email"
@@ -51,7 +56,7 @@ async def patterns():
 async def health(request: Request):
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            r = await client.get(f"{MODEL_URL}/health")
+            r = await client.get(f"{MODEL_URL}{MODEL_HEALTH_PATH}")
             model = "ok" if r.status_code == 200 else "offline"
     except httpx.HTTPError:
         model = "offline"
@@ -60,6 +65,36 @@ async def health(request: Request):
 
 def sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
+
+
+async def with_keepalive(gen, interval: float = 15.0):
+    # Cloudflare ตัด connection ที่เงียบเกิน ~100 วินาที (524); บน CPU การรอคิว/ประมวลผล prompt อาจนานกว่านั้น
+    # จึงส่ง SSE comment เป็นระยะ (frontend ข้ามบรรทัดที่ไม่ขึ้นต้นด้วย "data: ")
+    # generator ทำงานใน task เดียวตลอด (httpx/anyio ต้องเข้า-ออก cancel scope ใน task เดียวกัน)
+    queue: asyncio.Queue = asyncio.Queue()
+    end = object()
+
+    async def pump():
+        try:
+            async for item in gen:
+                await queue.put(item)
+        finally:
+            queue.put_nowait(end)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), interval)
+            except asyncio.TimeoutError:
+                yield ": keepalive\n\n"
+                continue
+            if item is end:
+                break
+            yield item
+        await task
+    finally:
+        task.cancel()
 
 
 @app.post("/api/convert")
@@ -74,6 +109,8 @@ async def convert(req: ConvertRequest):
         "temperature": 0.2,
         "max_tokens": MAX_TOKENS,
     }
+    if MODEL_NAME:
+        payload["model"] = MODEL_NAME
 
     async def events():
         if generation_lock.locked():
@@ -83,7 +120,7 @@ async def convert(req: ConvertRequest):
             first_token_at = None
             tokens = 0
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=120.0)) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=READ_TIMEOUT)) as client:
                     async with client.stream("POST", f"{MODEL_URL}/v1/chat/completions", json=payload) as r:
                         if r.status_code != 200:
                             body = (await r.aread()).decode(errors="replace")
@@ -116,4 +153,4 @@ async def convert(req: ConvertRequest):
                 "tps": round(tokens / gen_time, 1) if tokens and gen_time > 0 else None,
             })
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+    return StreamingResponse(with_keepalive(events()), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

@@ -1,0 +1,13 @@
+# Connector ของ tunnel batch2stream แยกจาก cloudflared.service (inventory-tunnel) — ห้ามรวม config กัน
+[Unit]
+Description=Cloudflare Tunnel batch2stream (batch2stream.praponb.com)
+After=network-online.target batch2stream-web.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate --config /etc/cloudflared-batch2stream/config.yml tunnel run --protocol http2
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
