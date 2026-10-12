@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Connector ของ tunnel batch2stream บน Mac mini (LaunchDaemon) — ใช้ config เดียวกับ Ubuntu ทุกตัวอักษร -->
+<plist version="1.0">
+	<dict>
+		<key>Label</key>
+		<string>com.praponb.cloudflared-batch2stream</string>
+		<key>ProgramArguments</key>
+		<array>
+			<string>/opt/homebrew/bin/cloudflared</string>
+			<string>--no-autoupdate</string>
+			<string>--config</string>
+			<string>/etc/cloudflared-batch2stream/config.yml</string>
+			<string>tunnel</string>
+			<string>run</string>
+			<string>--protocol</string>
+			<string>http2</string>
+		</array>
+		<key>RunAtLoad</key>
+		<true/>
+		<key>KeepAlive</key>
+		<true/>
+		<key>ThrottleInterval</key>
+		<integer>5</integer>
+		<key>StandardOutPath</key>
+		<string>/Library/Logs/cloudflared-batch2stream.log</string>
+		<key>StandardErrorPath</key>
+		<string>/Library/Logs/cloudflared-batch2stream.log</string>
+	</dict>
+</plist>
