@@ -94,7 +94,7 @@ Ollama loads the model on the first request, so the first conversion after boot 
 
 ## Gotchas
 
-- The `mlx_lm.generate` CLI wraps `--prompt` in the chat template. Prompts that are already ChatML need `--ignore-chat-template`; the legacy scripts already pass it.
+- The `mlx_lm.generate` CLI wraps `--prompt` in the chat template. Prompts that are already ChatML need `--ignore-chat-template`.
 - `validate_streaming.py` sets `PYSPARK_PYTHON` to its own interpreter. Without that, Spark workers start the system Python 3.14 and fail.
 - Flink HOP windows need the size to be a whole multiple of the slide.
 - Flink `WATERMARK FOR` is only valid inside `CREATE TABLE`. That was the core bug in the v1/v2 data.
