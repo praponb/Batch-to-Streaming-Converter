@@ -1,6 +1,6 @@
 # Pending items
 
-Status as of 2026-10-12. The Mac mini M6 (32 GB) arrives by 2026-10-25, and model fixes are deferred until it's set up. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
+Status as of 2026-10-13. Work is paused until the Mac mini arrives; resume with items 1–3. The Mac mini M6 (32 GB) arrives by 2026-10-25, and model fixes are deferred until it's set up. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
 
 ## Decide before setup day (by 2026-10-25)
 1. [ ] **FileVault:** on (someone unlocks the disk by hand after a reboot or power cut) or off with automatic login (the site comes back by itself).
@@ -31,3 +31,6 @@ Status as of 2026-10-12. The Mac mini M6 (32 GB) arrives by 2026-10-25, and mode
 - Mac mini migration plan and scripts (commits `2066ecd`, `b015a21`).
 - `prepare_transfer.sh` run. The `v6` release check passed, and `~/b2s-macmini-transfer` (1.9 GB) is ready.
 - Cleanup: the old 3B fused model and GGUF (8.9 GB) deleted, and the v1/v2 scripts and datasets removed from git (commit `54f062e`).
+
+## Done on 2026-10-13
+- `PENDING.md` committed and pushed (`ab6665c`). Nothing else is in progress.

@@ -56,10 +56,13 @@ Held-out names and phrases are deliberately kept out of the training data (list 
 - Planned the move to a Mac mini (see Open items) and added `webapp/macmini/`: `prepare_transfer.sh`, `setup.sh`, `cutover.sh`, a tunnel LaunchDaemon and a README with the phases.
 - Cleanup: deleted the untracked `batch2streaming-3b-fused/` (5.8 GB), `batch2streaming-3b.gguf` (3.1 GB), `__pycache__/` and `spark-warehouse/`. Removed the v1/v2 prototype files from git (`prepare_dataset.py`, `run_inference.py`, `test_ab.py`, `test_ab_pyspark.py`, `compare_3b_vs_7b.py`, `benchmark_7b_v2.py`, the root `Modelfile`, and `data/`, `data_10k/`, `data_2k_curated/`). They're still in git history at `f57d405`. Kept the old adapters and `ckpt_eval/`.
 
+## 2026-10-13
+
+- Committed `PENDING.md` (the prioritized checklist) and pushed it (`ab6665c`). No other changes. Work is paused until the Mac mini arrives (by 2026-10-25). Resume with the two decisions and Phase 1 in `PENDING.md`.
+
 ## Open items
 
 The prioritized checklist is in `PENDING.md`.
-
 
 - **HO9** (v6 still fails): a stream-to-stream join that selects a **non-key** column with no time columns. v6 declares `event_time` in only one schema. Likely fix: vary which columns the stream-join examples select (non-key IDs, several columns per side), then retrain v7.
 - The v1 adapters (`adapters_3b`, `adapters_7b`) and `adapters_7b_v2` still carry the original v1/v2 bugs. They're kept for reference only.
