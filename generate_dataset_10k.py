@@ -62,6 +62,16 @@ JOIN_PAIRS = [
     (("page_views", "load_time_ms", "BIGINT", "view_time"), ("user_profiles", "tier", "STRING", "profile_updated_at"), "user_id"),
     (("iot_telemetry", "temperature", "DOUBLE", "recorded_at"), ("device_metadata", "firmware", "STRING", "reported_at"), "device_id"),
 ]
+# row id ของแต่ละ stream ใน JOIN_PAIRS (None = ตารางแบบ metadata/status) — ใช้สุ่ม SELECT คอลัมน์ที่ไม่ใช่ join key
+# หมายเหตุ: ห้ามใช้ชื่อที่อยู่ใน held-out benchmark (เช่น parcel_id, session_id, customer_profiles)
+JOIN_ROW_IDS = {
+    "orders": "order_id", "payments": "payment_id", "ad_impressions": "impression_id", "ad_clicks": "click_id",
+    "transactions": "tx_id", "status_events": "status_event_id", "ride_requests": "request_id",
+    "ride_completions": "completion_id", "shipments": "shipment_id", "deliveries": "delivery_id",
+    "logins": "login_id", "purchases": "purchase_id", "sensor_alerts": "alert_id",
+    "maintenance_events": "work_order_id", "page_views": "view_id", "iot_telemetry": "metric_id",
+    "customer_metadata": None, "account_status": None, "user_profiles": None, "device_metadata": None,
+}
 
 # ชื่อคอลัมน์ทดแทน (สั้น/แปลก/ขึ้นต้นด้วย k) เพื่อให้โมเดลคัดลอกชื่อคอลัมน์จาก prompt แทนการเดา
 # หมายเหตุ: ห้ามใช้ชื่อที่อยู่ใน held-out benchmark (เช่น kwh, meter_id, energy_readings)
@@ -532,6 +542,25 @@ def gen_pyspark_stream_stream_join():
         r_val, r_type = random.choice([v for v in NUM_POOL + STR_VAL_POOL if v[0] != l_val])
     if random.random() < 0.2:
         l_time, r_time = random.sample(TIME_POOL, 2)
+    l_id, r_id = JOIN_ROW_IDS[l_tbl], JOIN_ROW_IDS[r_tbl]
+    # สุ่มคอลัมน์ที่ SELECT: บางครั้งไม่เลือก key, เลือก row id ที่ไม่ใช่ key หรือหลายคอลัมน์ต่อฝั่ง
+    # schema ของแต่ละฝั่ง = key + คอลัมน์ที่เลือก + คอลัมน์เวลาเสมอ (แม้ SELECT จะไม่มี key หรือคอลัมน์เวลา)
+    used = {key, l_val, r_val, l_time, r_time, ASSUMED_TIME_COL, l_id, r_id}
+    def extra_col():
+        col = random.choice([v for v in NUM_POOL + STR_VAL_POOL if v[0] not in used])
+        used.add(col[0])
+        return col
+    l_sel, r_sel = [(key, "STRING"), (l_val, l_type)], [(r_val, r_type)]
+    if l_id and random.random() < 0.35:
+        l_sel = random.choice([[(l_id, "STRING"), (l_val, l_type)], [(l_id, "STRING"), (key, "STRING"), (l_val, l_type)]])
+    if random.random() < 0.2:
+        l_sel.append(extra_col())
+    if random.random() < 0.2:
+        r_sel.append(extra_col())
+    if r_id and random.random() < 0.1:
+        r_sel.insert(0, (r_id, "STRING"))
+    l_schema = [(key, "STRING")] + [c for c in l_sel if c[0] != key]
+    r_schema = [(key, "STRING")] + r_sel
     l_tbl, r_tbl = batch_table_name(l_tbl), batch_table_name(r_tbl)
     a, b = random.choice([("a", "b"), ("l", "r"), ("o", "s"), (l_tbl[0], r_tbl[0] if r_tbl[0] != l_tbl[0] else "y")])
     wm_given = random.random() < 0.8
@@ -549,7 +578,8 @@ def gen_pyspark_stream_stream_join():
     if gap_mode == "sql":
         on += (f"\n AND {b}.{r_time} BETWEEN {a}.{l_time} AND {a}.{l_time} + INTERVAL '{gap[0]}' {gap[1]}")
         where = f"\nWHERE {time_filter(l_time, a)}"
-    sql = (f"SELECT {a}.{key}, {a}.{l_val}, {b}.{r_val}\nFROM {l_tbl} {a}\nJOIN {r_tbl} {b}\n  ON {on}{where};")
+    select = ", ".join([f"{a}.{c}" for c, _ in l_sel] + [f"{b}.{c}" for c, _ in r_sel])
+    sql = (f"SELECT {select}\nFROM {l_tbl} {a}\nJOIN {r_tbl} {b}\n  ON {on}{where};")
 
     wm_text = join_watermark_text(wm) if wm_given else ""
     gap_text = f" Match {r_tbl} events that occur within {spark_interval(gap)} after the {l_tbl} event." if gap_mode == "requirement" else ""
@@ -580,14 +610,15 @@ def gen_pyspark_stream_stream_join():
     if gap_mode == "default":
         notes.append(f"# No join time range was specified; matching {r_tbl} events within {spark_interval(gap)} after the {l_tbl} event.")
     note_text = ("\n".join(notes) + "\n") if notes else ""
+    out_cols = ", ".join([f"F.col('{a}.{c}')" for c, _ in l_sel] + [f"F.col('{b}.{c}')" for c, _ in r_sel])
     answer = (
         "```python\n"
         "from pyspark.sql import SparkSession\n"
         "from pyspark.sql import functions as F\n\n"
         f"spark = SparkSession.builder.appName('{l_tbl}_{r_tbl}_stream_join').getOrCreate()\n\n"
         f"# Sources: two Kafka topics with JSON events\n"
-        f"{spark_kafka_reader(f'{l_tbl}_events', l_tbl, spark_schema([(key, 'STRING'), (l_val, l_type)], l_time))}\n\n"
-        f"{spark_kafka_reader(f'{r_tbl}_events', r_tbl, spark_schema([(key, 'STRING'), (r_val, r_type)], r_time))}\n\n"
+        f"{spark_kafka_reader(f'{l_tbl}_events', l_tbl, spark_schema(l_schema, l_time))}\n\n"
+        f"{spark_kafka_reader(f'{r_tbl}_events', r_tbl, spark_schema(r_schema, r_time))}\n\n"
         f"# Watermarks on both sides plus a time-bounded condition let Spark drop old join state\n"
         f"{note_text}"
         f"{a}_stream = {l_tbl}_events.withWatermark('{l_time}', '{spark_interval(wm)}').alias('{a}')\n"
@@ -600,7 +631,7 @@ def gen_pyspark_stream_stream_join():
         f"            {b}.{r_time} <= {a}.{l_time} + interval {spark_interval(gap)}\n"
         "        \"\"\"),\n"
         "        'inner')\n"
-        f"    .select(F.col('{a}.{key}'), F.col('{a}.{l_val}'), F.col('{b}.{r_val}')))\n\n"
+        f"    .select({out_cols}))\n\n"
         f"{spark_parquet_sink('joined', f'{l_tbl}_{r_tbl}_joined')}\n"
         "```"
     )
@@ -685,7 +716,7 @@ def write_jsonl(path, rows):
 
 def main():
     TOTAL = 10000
-    OUT_DIR = "./data_v6"
+    OUT_DIR = "./data_v7"
     random.seed(SEED)
 
     print(f"Generating {TOTAL} synthetic examples across Flink and PySpark patterns...")

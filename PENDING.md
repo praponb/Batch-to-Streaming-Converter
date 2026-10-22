@@ -1,8 +1,8 @@
 # Pending items
 
-Status as of 2026-10-13. Work is paused until the Mac mini arrives; resume with items 1–3. The Mac mini M6 (32 GB) arrives by 2026-10-25, and model fixes are deferred until it's set up. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
+Status as of 2026-10-22. Work is paused until the Mac mini arrives; resume with items 1–3. The Mac mini M6 (32 GB) arrives on 2026-11-01, and training is deferred until it's set up. The v7 data is already prepared (item 9). Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
 
-## Decide before setup day (by 2026-10-25)
+## Decide before setup day (by 2026-11-01)
 1. [ ] **FileVault:** on (someone unlocks the disk by hand after a reboot or power cut) or off with automatic login (the site comes back by itself).
 2. [ ] **`line-bot.praponb.com`:** restore it on the Mac mini or retire it. It has returned 404 since the Ubuntu cutover on 2026-10-05.
 
@@ -15,7 +15,7 @@ Status as of 2026-10-13. Work is paused until the Mac mini arrives; resume with 
 ## Training on the Mac mini (after the migration)
 7. [ ] Re-measure training and benchmark timings on the M6.
 8. [ ] Retrain v6 on the mini (`--adapter-path ./adapters_7b_v6_m6`) and check it still scores 19/20.
-9. [ ] **v7 to fix HO9**, the stream-to-stream join that selects a non-key column with no time columns. Vary which columns the stream-join examples select (non-key IDs, several columns per side), then retrain from scratch.
+9. [ ] **v7 to fix HO9**, the stream-to-stream join that selects a non-key column with no time columns. The data is ready (2026-10-22): `data_v7/` and `lora_config_7b_v7.yaml`. What's left is training from scratch on the mini (`mlx_lm.lora --config lora_config_7b_v7.yaml` through the `nohup` pipeline in `CLAUDE.md`), benchmarking v7 and its iteration-600 checkpoint, and applying the deploy gate.
 
 ## Fixed by the migration (no model work needed)
 10. [ ] Slow serving on the Ubuntu CPU (about 2.4 tok/s).
@@ -34,3 +34,6 @@ Status as of 2026-10-13. Work is paused until the Mac mini arrives; resume with 
 
 ## Done on 2026-10-13
 - `PENDING.md` committed and pushed (`ab6665c`). Nothing else is in progress.
+
+## Done on 2026-10-22
+- v7 data for HO9: `generate_dataset_10k.py` now varies the stream-join SELECT, `data_v7/` is generated, and `lora_config_7b_v7.yaml` is written. Not trained yet; that waits for the mini.

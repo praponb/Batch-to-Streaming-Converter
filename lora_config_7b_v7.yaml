@@ -1,0 +1,33 @@
+# QLoRA config for adapters_7b_v7 (trained from scratch on data_v7 from generate_dataset_10k.py)
+#   mlx_lm.lora --config lora_config_7b_v7.yaml
+model: mlx-community/Qwen2.5-Coder-7B-Instruct-4bit
+train: true
+data: ./data_v7
+adapter_path: ./adapters_7b_v7
+fine_tune_type: lora
+
+batch_size: 1
+iters: 800
+max_seq_length: 1536
+grad_checkpoint: true
+# Train only on the assistant's answer, not the system/user prompt
+mask_prompt: true
+
+num_layers: 16
+lora_parameters:
+  rank: 16
+  dropout: 0.0
+  scale: 20.0
+
+learning_rate: 1.0e-4
+lr_schedule:
+  name: cosine_decay
+  warmup: 50
+  warmup_init: 1.0e-6
+  arguments: [1.0e-4, 800, 1.0e-5]
+
+steps_per_report: 10
+steps_per_eval: 100
+val_batches: 25
+save_every: 200
+seed: 42

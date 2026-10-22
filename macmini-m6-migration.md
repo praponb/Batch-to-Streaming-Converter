@@ -1,6 +1,6 @@
 # Mac mini M6 migration
 
-Plan for moving batch2stream to a Mac mini (M6, 32 GB, arriving by 2026-10-25). The Mac mini becomes the host for **serving and training**. The scripts and their exact commands are in [`webapp/macmini/README.md`](webapp/macmini/README.md). This document covers the why, the checklist, and how training works once the mini is in place.
+Plan for moving batch2stream to a Mac mini (M6, 32 GB, arriving on 2026-11-01). The Mac mini becomes the host for **serving and training**. The scripts and their exact commands are in [`webapp/macmini/README.md`](webapp/macmini/README.md). This document covers the why, the checklist, and how training works once the mini is in place.
 
 ## Target state
 
@@ -73,7 +73,7 @@ curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health
 ```
 Then run the 7 web app examples, publish the adapter as a GitHub Release `vN` (zip with sha256, like `v6`), and commit. Rollback means putting `adapters_7b_v6` back in `run_model.sh` and kickstarting again.
 
-**8. Next training job: v7 for HO9** (the stream-to-stream join that selects a non-key column without time columns). Vary which columns the stream-join examples select (non-key IDs, several columns per side), regenerate `data_v7`, and train from scratch. See `WORKLOG.md`.
+**8. Next training job: v7 for HO9** (the stream-to-stream join that selects a non-key column without time columns). The data is ready: `data_v7/` (stream-join examples with varied SELECT columns) and `lora_config_7b_v7.yaml`, both from 2026-10-22. Train from scratch with the pipeline. See `WORKLOG.md`.
 
 ## After a reboot, check (Mac mini)
 
