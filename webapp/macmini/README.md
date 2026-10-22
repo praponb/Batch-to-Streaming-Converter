@@ -8,6 +8,8 @@ The Mac mini becomes the serving **and** training host. It serves `adapters_7b_v
 | `setup.sh` | Mac mini | 1: Homebrew packages, `.venv`, `.venv-validate`, v6 adapter from the release, base model, LaunchAgents (not loaded), `pmset`. Safe to re-run. |
 | `cutover.sh` | Mac mini | 3: starts model and web, adds the Mac mini connector, then disables batch2stream on Ubuntu. Rollback is at the top of the file. |
 | `com.praponb.cloudflared-batch2stream.plist` | Mac mini | LaunchDaemon for the tunnel connector. It reads `/etc/cloudflared-batch2stream/config.yml`, which `cutover.sh` installs from `webapp/ubuntu/cloudflared-batch2stream.yml`, so both hosts run the identical config. |
+| `train_v6_v7.sh` | Mac mini | After Phase 2: retrains v6 as `adapters_7b_v6_m6` and stops if it fails a case that v6 passed on the M2; then trains v7 from `data_v7`, benchmarks it and its iteration-600 checkpoint, and prints a score summary. Deploys nothing. Run with `nohup`; `UNLOAD_MODEL=1` takes the model agent down during training and always reloads it. Safe to re-run. |
+| `m2-versions/` | Mac mini | Exact package versions of `.venv` and `.venv-validate` on the M2 that produced v6's 19/20. Install from them only if v6 doesn't reproduce with the latest mlx (commands at the top of each file). |
 
 ## Phase 1: setup (site stays on Ubuntu)
 

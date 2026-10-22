@@ -15,7 +15,7 @@ Status as of 2026-10-22. Work is paused until the Mac mini arrives; resume with 
 ## Training on the Mac mini (after the migration)
 7. [ ] Re-measure training and benchmark timings on the M6.
 8. [ ] Retrain v6 on the mini (`--adapter-path ./adapters_7b_v6_m6`) and check it still scores 19/20.
-9. [ ] **v7 to fix HO9**, the stream-to-stream join that selects a non-key column with no time columns. The data is ready (2026-10-22): `data_v7/` and `lora_config_7b_v7.yaml`. What's left is training from scratch on the mini (`mlx_lm.lora --config lora_config_7b_v7.yaml` through the `nohup` pipeline in `CLAUDE.md`), benchmarking v7 and its iteration-600 checkpoint, and applying the deploy gate.
+9. [ ] **v7 to fix HO9**, the stream-to-stream join that selects a non-key column with no time columns. The data is ready (2026-10-22): `data_v7/` and `lora_config_7b_v7.yaml`. What's left: on the mini, run `nohup ./webapp/macmini/train_v6_v7.sh > train_v6_v7.log 2>&1 &` (covers items 8 and 9), then apply the deploy gate to its summary.
 
 ## Fixed by the migration (no model work needed)
 10. [ ] Slow serving on the Ubuntu CPU (about 2.4 tok/s).
@@ -37,3 +37,4 @@ Status as of 2026-10-22. Work is paused until the Mac mini arrives; resume with 
 
 ## Done on 2026-10-22
 - v7 data for HO9: `generate_dataset_10k.py` now varies the stream-join SELECT, `data_v7/` is generated, and `lora_config_7b_v7.yaml` is written. Not trained yet; that waits for the mini.
+- `webapp/macmini/train_v6_v7.sh` (v6 reproduction + v7 training in one `nohup` job) and `webapp/macmini/m2-versions/` (the M2's exact package versions, a fallback if v6 doesn't reproduce).

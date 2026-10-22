@@ -50,7 +50,9 @@ The workflow in `CLAUDE.md` stays the same (data → validate a sample → held-
 
 **1. Re-measure first.** The M2 numbers (6.3–7 s per iteration, about 1 h 25 min for 800 iterations, about 8 min per benchmark) don't carry over. Take the new ones from the Phase 2 training test and the first full run, and update the Timings line in `CLAUDE.md`.
 
-**2. Reproduce v6 before v7 (recommended).** Train `lora_config_7b_v6.yaml` into `adapters_7b_v6_m6` (pass `--adapter-path`; never overwrite `adapters_7b_v6`) and benchmark it. If it scores 19/20, the new mlx and hardware train the same way, and any v7 change can be put down to the data. If it doesn't, that's a toolchain difference to understand before v7.
+`webapp/macmini/train_v6_v7.sh` runs points 2, 3 (with `UNLOAD_MODEL=1`), 5 and 6 below in one `nohup` job.
+
+**2. Reproduce v6 before v7 (recommended).** Train `lora_config_7b_v6.yaml` into `adapters_7b_v6_m6` (pass `--adapter-path`; never overwrite `adapters_7b_v6`) and benchmark it. If it scores 19/20, the new mlx and hardware train the same way, and any v7 change can be put down to the data. If it doesn't, that's a toolchain difference to understand before v7. The M2's exact package versions are in `webapp/macmini/m2-versions/` for that comparison.
 
 **3. Training mode, decided by the Phase 2 memory test.** On the M2, training peaked at about 10.2 GB and serving uses about 4.8 GB, so together they should fit in 32 GB.
 - **Memory pressure stays green: train while serving.** Conversions get slower during training because both share the GPU, but the site stays up. Avoid running a benchmark at the same time as training, because each loads its own copy of the model.
