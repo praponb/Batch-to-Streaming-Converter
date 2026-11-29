@@ -1,94 +1,203 @@
-# Mac mini M6 migration
+# Mac mini M6 migration (terminal-only, oMLX, Qwen 3.5)
 
-Plan for moving batch2stream to a Mac mini (M6, 32 GB, arriving on 2026-11-01). The Mac mini becomes the host for **serving and training**. The scripts and their exact commands are in [`webapp/macmini/README.md`](webapp/macmini/README.md). This document covers the why, the checklist, and how training works once the mini is in place.
+Plan for moving batch2stream to a Mac mini (M6, 32 GB). Revised on 2026-11-29/30: serving moves to **oMLX** instead of `mlx_lm.server`, **Qwen3.5-9B** is the next base model to try, and every step after the first boot runs in Terminal. The scripts are in [`webapp/macmini/`](webapp/macmini/README.md). The plan before this revision (`mlx_lm.server` + adapter) is in git history at `4872bdc`.
+
+## Requirements this plan follows
+
+1. The project runs on the Mac mini M6 (32 GB), for both serving and training.
+2. Serving uses **oMLX**.
+3. The model moves to **Qwen 3.5** once a Qwen 3.5 adapter beats the live model (the [deploy gate](#deploy-gate)).
+4. The migration is done **from the terminal only**.
+5. The site never goes down without warning. Ubuntu stays live until the mini passes every gate, and stays available for rollback for a week after.
+
+## Can it all be done from the terminal?
+
+**Yes, except the first 10 minutes.** macOS Setup Assistant (language, network, creating the user account) runs only on the mini's own screen, so connect a monitor and keyboard once. After that, every step runs from the MacBook over SSH.
+
+| Step | Terminal command | Notes |
+|---|---|---|
+| First boot, create user `praponb` | none (Setup Assistant) | The only screen step. Skip Apple ID and Siri. |
+| Turn on SSH | `sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist` | Typed once in Terminal on the mini. Fallback: `sudo systemsetup -setremotelogin on`. If both fail, use System Settings → General → Sharing → Remote Login. |
+| macOS updates | `softwareupdate -l`, `sudo softwareupdate -i -a -R` | |
+| Hostname | `scutil --set` | |
+| Fixed IP | not needed | The Cloudflare tunnel is outbound-only, and SSH can use `b2s-mini.local`. |
+| FileVault / auto-login | `fdesetup`, `sysadminctl -autologin` | Decision still open; see [Phase 1](#phase-1-setup-site-stays-on-ubuntu-15-h). |
+| Homebrew | `NONINTERACTIVE=1` installer | Installs the Command Line Tools (and git) too. |
+| GitHub login | `gh auth token \| ssh b2s-mini gh auth login --with-token` | Reuses the MacBook's login with no browser. The token only travels over SSH on your LAN. |
+| Move credentials | `rsync` over SSH | Replaces AirDrop/USB. Never git or cloud. |
+| oMLX | `setup.sh`: pinned wheel from the GitHub Release, checked by sha256, into `.venv-omlx` | The wheel ships the native kernels Qwen 3.5 needs prebuilt, so no Xcode, no DMG and no app bundle. |
+| Models | `hf download` | |
+| Services | `launchctl` | Same LaunchAgents as before. |
+| Tunnel cutover | `cutover.sh` | Uses the transferred tunnel credentials, so no browser login. |
 
 ## Target state
 
 | | Today | After migration |
 |---|---|---|
-| Serving | Ubuntu (192.168.1.49), Ollama `batch2stream:v6-q8`, CPU, ~2.4 tok/s | Mac mini, `mlx_lm.server` + `adapters_7b_v6`, GPU (M2 was ~15 tok/s) |
-| Training | MacBook Air M2 16 GB (no serving alongside: 16 GB holds only one) | Mac mini 32 GB, ideally while the site keeps serving |
-| Deploying a new adapter | fuse → GGUF f16 → 15 GB rsync → Q8_0 → `ollama create` → 50 min benchmark | point `run_model.sh` at the new adapter and restart one LaunchAgent |
-| Ubuntu | batch2stream + inventory + sql2pyspark | inventory + sql2pyspark only (standby for rollback during Phase 4) |
-| MacBook M2 | training | dev only |
+| Serving | Ubuntu, Ollama `batch2stream:v6-q8`, CPU, ~2.4 tok/s | Mac mini, **oMLX** 0.8.4: 4-bit base + `adapters_7b_v6` applied unmerged, on GPU |
+| Training | MacBook Air M2 16 GB, site must be offline | Mac mini 32 GB, ideally while the site stays up |
+| Deploying a model | fuse → GGUF → 15 GB rsync → Q8_0 → `ollama create` → 50 min benchmark | `deploy_model.sh`: register the adapter in oMLX → benchmark through the oMLX API → confirm → switch the web app |
+| Rollback between models | rebuild the old GGUF | one line in `webapp/serving.env` + restart the web agent (~2 s) |
+| Ubuntu | batch2stream + inventory + sql2pyspark | inventory + sql2pyspark only, standby for rollback for a week |
+| MacBook M2 | training | development only |
 
-This also closes two open items without retraining: slow CPU serving and Q8_0 swapping with `sql2pyspark` in Ubuntu's 13 GB.
+### How serving works with oMLX
 
-## Checklist
+- **The adapter is served unmerged.** oMLX 0.8.4 has a per-model `lora_adapter` setting. It reads mlx-lm adapters and wraps each projection as base(x) + LoRA(x) on top of the 4-bit base, without merging into the quantized weights. That is the same math as `mlx_lm.server --adapter-path`, which scored 19/20 on the M2. So there's no fuse or quantize step, and it uses less memory than a merged 8-bit model. (The oMLX README doesn't mention this; it's in the source: `omlx/lora_adapters.py`, `ModelSettings.lora_adapter`.)
+- **Each served model is an alias.** `webapp/macmini/omlx_settings.py` creates `models/<base>-<alias>`, a symlink to the base model in the HF cache, and writes its settings to `~/.omlx/model_settings.json`: API alias (`b2s-v6`), adapter path, pinned (preloaded and kept loaded), and `enable_thinking: false` for Qwen 3.5. Several aliases can share one base, so a candidate can be benchmarked through oMLX while the live alias keeps serving.
+- **Same port, same LaunchAgent.** oMLX listens on 127.0.0.1:**8080** through `webapp/run_model.sh` and `com.praponb.batch2stream-model`, as `mlx_lm.server` did. `cutover.sh` and the after-reboot checks still work. oMLX's `/health` returns 503 until the pinned models have loaded.
+- **`webapp/serving.env`** holds what the web app sends: `B2S_MODEL_NAME` (the alias), `B2S_CHAT_TEMPLATE_KWARGS={"enable_thinking": false}` (ignored by Qwen2.5's template, needed for Qwen 3.5) and `B2S_READ_TIMEOUT`. As a safeguard, `app.py` also strips a leading `<think>…</think>` block from the stream.
+- **oMLX flags** (`run_model.sh`): `--headless`, `--max-concurrent-requests 2`, `--memory-guard-gb 14` (oMLX's own memory ceiling, leaving room for training; override with `B2S_OMLX_MEMORY_GB`), and `--no-cache` (no SSD prefix cache: prompts are short and unique, and switching adapters can't then reuse a stale cache).
+- **oMLX version: 0.8.4** (released 2026-11-26), pinned by sha256 in `setup.sh`. It lives in its own `.venv-omlx` (Python 3.13), because oMLX pins its own `mlx` 0.32.5 and an `mlx-lm` commit. `.venv` keeps the latest `mlx-lm` for training. `setup.sh` checks that all native kernels load and that `omlx serve` has the flags `run_model.sh` uses.
+- **The gate tests what's served.** `benchmark.py --api-url http://127.0.0.1:8080 --api-model <alias>` generates through oMLX, then validates as usual.
 
-### Phase 0: before the mini arrives (done 2026-10-12)
-- [x] Scripts in `webapp/macmini/` (commit `2066ecd`).
-- [x] Removed v1/v2 prototype files (commit `54f062e`).
-- [x] `prepare_transfer.sh` copied tunnel credentials, `cert.pem`, old adapters and `ckpt_eval/` to `~/b2s-macmini-transfer` (1.9 GB).
-- [x] `prepare_transfer.sh` release check passed: the `v6` zip matches its sha256 and `adapters_7b_v6/adapters.safetensors`.
-- [ ] Decide on FileVault: on (someone unlocks the disk after a reboot or power cut before the site returns) or off with automatic login (the site returns by itself).
-- [ ] Decide on `line-bot.praponb.com`: restore or retire. It has returned 404 since the 2026-10-05 Ubuntu cutover.
+### What changes for Qwen 3.5
 
-### Phase 1: setup day (site stays on Ubuntu)
-- [ ] macOS update, user `praponb`, wired Ethernet, reserved IP, Remote Login on, SSH keys both ways (M2 → mini, mini → Ubuntu).
-- [ ] Clone to `~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx` on `b_pbv_main`. Copy `~/b2s-macmini-transfer` across by AirDrop/USB.
-- [ ] `./webapp/macmini/setup.sh`
+- **This is a retrain, not a conversion.** The v6/v7 adapters only work with Qwen2.5-Coder-7B. `lora_config_q35_9b_v7.yaml` trains `mlx-community/Qwen3.5-9B-MLX-4bit` from scratch on `data_v7/` with the same settings as v7, so the comparison is fair.
+- **Model choice: 9B.** 35B-A3B leaves too little memory to train next to serving, and 4B is likely weaker than the current 7B. The 9B has 32 layers (3 Gated DeltaNet linear-attention layers to every full-attention layer). `num_layers: 16` puts LoRA on the last 16, as v7 does on 16 of 28.
+- **The data can stay as it is (checked 2026-11-30).** `data_v7` uses the `messages` format, and `mlx_lm.lora` renders every answer as `<think>\n\n</think>\n\n` + answer. That matches the serving prompt with `enable_thinking=false` exactly. The prompt mask stops a few tokens before that empty think block, so it gets trained too, which only teaches the model to leave it empty.
+- **Thinking stays off everywhere:** `benchmark.py --no-thinking`, `enable_thinking: false` in the oMLX alias settings, `B2S_CHAT_TEMPLATE_KWARGS`, and `<think>` stripping in the web app and benchmark (the benchmark prints a warning if it ever happens).
+- **Tooling:** the local `mlx_lm` 0.32.0 already has the `qwen3_5` model code, and `setup.sh` stops if the mini's version doesn't. `train_q35_v7.sh` begins with a 20-iteration smoke test.
 
-### Phase 2: verify (gate before cutover)
-- [ ] `benchmark.py` on v6 scores **19/20 and fails only HO9**. A newer mlx or the new chip can change outputs. If the score differs, stop and compare `benchmark_report_v6_macmini.outputs.json` with `benchmark_report_v6.outputs.json` before going further.
-- [ ] 7/7 web app examples valid in `validate_streaming.py`. Record tok/s.
-- [ ] 20-iteration training test while serving: record peak memory and memory pressure. The result decides the training mode below.
+## Phase 0: on the MacBook
 
-### Phase 3: cutover (~15 min, no downtime)
-- [ ] `./webapp/macmini/cutover.sh` (asks before it disables batch2stream on Ubuntu).
-- [ ] One `darwin_arm64` connector, the site returns 302, a real conversion works through Access, and `inventory.praponb.com` still returns 200.
+- [x] `prepare_transfer.sh` filled `~/b2s-macmini-transfer` (tunnel credentials, `cert.pem`, old adapters, `ckpt_eval/`) and checked the `v6` release (2026-10-12).
+- [x] Code changes for oMLX and Qwen 3.5 (2026-11-30): `webapp/run_model.sh`, `webapp/run_web.sh`, `webapp/serving.env`, `webapp/app.py`, `benchmark.py`, `webapp/macmini/{setup,cutover,deploy_model,train_q35_v7}.sh`, `webapp/macmini/omlx_settings.py`, `lora_config_q35_9b_v7.yaml`, `.gitignore`.
+- [ ] Re-run `./webapp/macmini/prepare_transfer.sh` if anything in the transfer folder changed.
 
-### Phase 4: about a week later
-- [ ] Update `CLAUDE.md`: header, Current state, Environments (mlx versions on the mini), retraining workflow (the section below replaces steps 5 and 8), after-reboot checks (below), and Ubuntu as standby.
-- [ ] Update `README.md` (web app section, hardware table) and `WORKLOG.md`.
-- [ ] Remove `llama.cpp/` and `.venv-gguf` from the M2. On Ubuntu: `ollama rm batch2stream:v6-q8` and delete `~/batch2stream/model/` (~25 GB).
-- [ ] Keep the M2's `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` unloaded. Its config is different from the shared one.
+## Phase 1: setup (site stays on Ubuntu, ~1.5 h)
 
-## Training on the Mac mini
-
-The workflow in `CLAUDE.md` stays the same (data → validate a sample → held-out grep → config → `nohup` pipeline → compare → deploy). These parts change:
-
-**1. Re-measure first.** The M2 numbers (6.3–7 s per iteration, about 1 h 25 min for 800 iterations, about 8 min per benchmark) don't carry over. Take the new ones from the Phase 2 training test and the first full run, and update the Timings line in `CLAUDE.md`.
-
-`webapp/macmini/train_v6_v7.sh` runs points 2, 3 (with `UNLOAD_MODEL=1`), 5 and 6 below in one `nohup` job.
-
-**2. Reproduce v6 before v7 (recommended).** Train `lora_config_7b_v6.yaml` into `adapters_7b_v6_m6` (pass `--adapter-path`; never overwrite `adapters_7b_v6`) and benchmark it. If it scores 19/20, the new mlx and hardware train the same way, and any v7 change can be put down to the data. If it doesn't, that's a toolchain difference to understand before v7. The M2's exact package versions are in `webapp/macmini/m2-versions/` for that comparison.
-
-**3. Training mode, decided by the Phase 2 memory test.** On the M2, training peaked at about 10.2 GB and serving uses about 4.8 GB, so together they should fit in 32 GB.
-- **Memory pressure stays green: train while serving.** Conversions get slower during training because both share the GPU, but the site stays up. Avoid running a benchmark at the same time as training, because each loads its own copy of the model.
-- **Pressure turns yellow or red: unload the model agent during training** (`launchctl unload ~/Library/LaunchAgents/com.praponb.batch2stream-model.plist`). The site is offline during that time, as it was on the M2, so confirm with the user first. Have the pipeline load it again at the end, including when training fails.
-
-**4. Keep the settings until v7 is settled.** 32 GB allows a larger `batch_size`, more LoRA layers or a longer `max_seq_length`, but changing them at the same time as the data makes the results impossible to compare. Change data first, then try hyperparameters as a separate experiment.
-
-**5. Detached runs still apply.** Claude Code background tasks are killed after 2 hours, so start the pipeline with `nohup`. The `CLAUDE.md` pipeline script works unchanged because the repo path is the same.
-
-**6. Deploy gate, unchanged.** Deploy only if the new adapter scores higher **and** has no regressions on the same suite. Also benchmark the iteration-600 checkpoint. There's no quantization step anymore: the benchmarked MLX adapter is exactly what gets served.
-
-**7. Deploying an adapter on the mini:**
+**1. At the mini's screen, once (~10 min):** complete Setup Assistant with user `praponb`, plug in Ethernet, open Terminal and run:
 ```zsh
-# 1. Point the model server at the new adapter (also update the name in webapp/static/index.html)
-sed -i '' 's|--adapter-path ./adapters_7b_v6|--adapter-path ./adapters_7b_vN|' webapp/run_model.sh
-# 2. Restart the model agent (~30 s while the model loads; the web app reports "offline" meanwhile)
-launchctl kickstart -k gui/$(id -u)/com.praponb.batch2stream-model
-# 3. Check
-curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health   # {"model":"ok",...}
+sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist
 ```
-Then run the 7 web app examples, publish the adapter as a GitHub Release `vN` (zip with sha256, like `v6`), and commit. Rollback means putting `adapters_7b_v6` back in `run_model.sh` and kickstarting again.
 
-**8. Next training job: v7 for HO9** (the stream-to-stream join that selects a non-key column without time columns). The data is ready: `data_v7/` (stream-join examples with varied SELECT columns) and `lora_config_7b_v7.yaml`, both from 2026-10-22. Train from scratch with the pipeline. See `WORKLOG.md`.
+**2. From the MacBook, connect over SSH:**
+```zsh
+ssh-copy-id praponb@<name>.local          # the computer name shown in Setup Assistant
+cat >> ~/.ssh/config <<'EOF'
+Host b2s-mini
+  HostName b2s-mini.local
+  User praponb
+EOF
+```
+
+**3. On the mini (`ssh praponb@<name>.local`): base system.**
+```zsh
+sudo scutil --set ComputerName b2s-mini; sudo scutil --set LocalHostName b2s-mini; sudo scutil --set HostName b2s-mini
+softwareupdate -l && sudo softwareupdate -i -a -R             # reboots if needed; reconnect with: ssh b2s-mini
+NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile && eval "$(/opt/homebrew/bin/brew shellenv)"
+brew install gh
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 && ssh-copy-id prapon@192.168.1.49   # cutover.sh uses SSH to Ubuntu
+```
+
+**4. Decide FileVault (open decision).** Check it with `fdesetup status`. The services are LaunchAgents, so they only start after `praponb` logs in.
+- **Recommended: FileVault off, automatic login.** After a power cut the site comes back by itself. Run `sudo fdesetup disable` (decryption runs in the background), then `sudo sysadminctl -autologin set -userName praponb -password -`.
+- FileVault on: after every reboot, someone has to unlock the disk and log in before the site returns.
+
+**5. From the MacBook: GitHub login and credentials.** No browser and no AirDrop.
+```zsh
+gh auth token | ssh b2s-mini '/opt/homebrew/bin/gh auth login --with-token'
+rsync -a ~/b2s-macmini-transfer/ b2s-mini:b2s-macmini-transfer/
+```
+
+**6. On the mini: clone the repo and run setup.**
+```zsh
+gh repo clone praponb/Batch-to-Streaming-Converter ~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx -- -b b_pbv_main
+cd ~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx
+./webapp/macmini/setup.sh
+```
+`setup.sh` installs the brew packages, `.venv`, `.venv-validate` and `.venv-omlx` (with the oMLX checks), the v6 adapter from the release, both base models (Qwen2.5 4 GB, Qwen3.5-9B 6 GB), the tunnel credentials, the `b2s-v6` alias, the LaunchAgents (not loaded yet) and `pmset`. It's safe to re-run.
+
+## Phase 2: verify (gate before cutover, ~1.5 h)
+
+```zsh
+cd ~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx
+launchctl load -w ~/Library/LaunchAgents/com.praponb.batch2stream-{model,web}.plist
+curl -s 127.0.0.1:8080/health                                                     # 200 once b2s-v6 has loaded
+curl -s 127.0.0.1:8080/v1/models                                                  # lists b2s-v6
+grep -iE 'lora|adapter' ~/Library/Logs/batch2stream-model.log | tail -3           # adapter applied, no "refused"
+curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health  # {"model":"ok",...}
+```
+- [ ] **Benchmark through oMLX:** `.venv/bin/python benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report benchmark_report_v6_omlx.md` must score **19/20, failing only HO9**.
+  - If it doesn't: compare `benchmark_report_v6_omlx.outputs.json` with `benchmark_report_v6.outputs.json`. Then run the in-process benchmark (`benchmark.py --adapter ./adapters_7b_v6 --report benchmark_report_v6_macmini.md`). It tells you whether the cause is oMLX or the new mlx and chip. As a fallback, serve with `mlx_lm.server` and the adapter (`git show 4872bdc:batch2streaming-mlx/webapp/run_model.sh`) and come back to oMLX later.
+- [ ] **Web examples:** with `B2S_REQUIRE_ACCESS=0 B2S_MODEL_NAME=b2s-v6 .venv/bin/uvicorn webapp.app:app --port 8101`, run all 7 examples. They must be 7/7 valid in `validate_streaming.py`. Record tok/s.
+- [ ] **Memory test:** while a conversion runs, train 20 iterations on Qwen 3.5 (the heavier of the two training jobs):
+  ```zsh
+  HF_HUB_OFFLINE=1 .venv/bin/mlx_lm.lora --config lora_config_q35_9b_v7.yaml --iters 20 --adapter-path /tmp/b2s-memtest
+  memory_pressure | tail -1          # also: vm_stat; "Peak mem" in the training output
+  ```
+  If memory stays healthy, the mini can train while serving. If not, run training with `UNLOAD_MODEL=1`, which takes the site offline for the run, so confirm with the user first.
+
+## Phase 3: cutover (~15 min, no downtime)
+
+- [ ] `./webapp/macmini/cutover.sh`. It starts the services, waits up to 5 min for health, adds the mini's tunnel connector, then **asks** before it disables batch2stream on Ubuntu. It never touches Ubuntu's `ollama` or `cloudflared.service` (inventory-tunnel).
+- [ ] Check: `cloudflared tunnel info batch2stream` shows exactly one `darwin_arm64` connector, the site returns 302, a real conversion works through Access, and `inventory.praponb.com` still returns 200.
+
+## Phase 4: training on the mini (after cutover)
+
+Start each job with `nohup` (Claude Code background tasks stop after 2 h). Add `UNLOAD_MODEL=1` only if the memory test failed. Re-measure the timings on the first run and update `CLAUDE.md`.
+
+**4a. v6 reproduction + v7 on Qwen2.5 (~3 h):**
+```zsh
+nohup ./webapp/macmini/train_v6_v7.sh > train_v6_v7.log 2>&1 &
+```
+This proves the new mlx and chip train the same way as the M2, and produces v7 (the HO9 fix) as the Qwen2.5 candidate.
+
+**4b. Qwen3.5-9B on the same data (~2–3 h, after 4a):**
+```zsh
+nohup ./webapp/macmini/train_q35_v7.sh > train_q35_v7.log 2>&1 &
+```
+It runs a 20-iteration smoke test, trains `adapters_q35_9b_v7`, benchmarks it and its iteration-600 checkpoint with thinking off, and prints a summary against v6 and v7.
+
+### Deploy gate
+
+Deploy a new model only if it **beats the live model (v6 19/20) on the same 20 tests with no regressions**. Between v7 and the Qwen 3.5 model, pick the higher score. On a tie, keep Qwen2.5 v7 (smaller and faster).
+
+### Deploying a model on oMLX
+
+```zsh
+./webapp/macmini/deploy_model.sh mlx-community/Qwen2.5-Coder-7B-Instruct-4bit ./adapters_7b_v7 b2s-v7
+# or
+./webapp/macmini/deploy_model.sh mlx-community/Qwen3.5-9B-MLX-4bit ./adapters_q35_9b_v7 b2s-q35-v7 --no-thinking
+```
+The script asks before each step:
+1. Register the new alias and restart oMLX. The site is offline for about a minute while the pinned models load.
+2. Benchmark the new alias through the oMLX API (~10 min). Meanwhile the site keeps serving the old alias. The score must match the in-process report for the same adapter.
+3. Switch `B2S_MODEL_NAME` in `webapp/serving.env` and restart the web agent (~2 s).
+
+Then run the 7 web examples, update the model name in `webapp/static/index.html`, publish the adapter as a GitHub Release (zip with sha256), and commit `serving.env`. **Rollback:** set `B2S_MODEL_NAME` back to the old alias and run `launchctl kickstart -k gui/$(id -u)/com.praponb.batch2stream-web`. Keep the old alias registered until the new one has run for a week, then remove it with `omlx_settings.py remove --alias <old>`.
+
+## Phase 5: about a week later
+
+- [ ] Update `CLAUDE.md` (host, oMLX, environments with `.venv-omlx`, retraining and deploy steps, after-reboot checks), `README.md` and `WORKLOG.md`.
+- [ ] On Ubuntu: `ollama rm batch2stream:v6-q8` and delete `~/batch2stream/model/` (~25 GB).
+- [ ] On the MacBook: remove `llama.cpp/` and `.venv-gguf`. Keep `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` **unloaded**; its config is different from the shared one.
+- [ ] Decide `line-bot.praponb.com` (open decision): restore it by adding its route to `webapp/ubuntu/cloudflared-batch2stream.yml`, or retire it.
 
 ## After a reboot, check (Mac mini)
 
 ```zsh
-launchctl list | grep batch2stream                                                   # model + web, PID present
+launchctl list | grep batch2stream                                                   # model (oMLX) + web, PID present
 sudo launchctl list | grep cloudflared-batch2stream                                   # tunnel daemon
+curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:8080/health                        # 200 (503 while preloading)
 curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health      # {"model":"ok",...}
 cloudflared tunnel info batch2stream                                                  # exactly one connector, darwin_arm64
 curl -s -o /dev/null -w '%{http_code}\n' https://batch2stream.praponb.com/           # 302 (Access login)
 ```
 
-The model and web services are LaunchAgents, so they only start once `praponb` is logged in (automatic login, or a FileVault unlock at the keyboard).
-
 ## Rollback
 
-Until Phase 4 removes the Q8 model, Ubuntu can take the site back in a few minutes. The steps are at the top of `webapp/macmini/cutover.sh`: re-enable `batch2stream-web` and `cloudflared-batch2stream` on Ubuntu, unload the mini's tunnel daemon, and check that `cloudflared tunnel info batch2stream` shows one `linux_amd64` connector.
+- **Model:** switch `B2S_MODEL_NAME` back (see above).
+- **Host, until Phase 5:** Ubuntu can take the site back in a few minutes. The steps are at the top of `webapp/macmini/cutover.sh`: re-enable `batch2stream-web` and `cloudflared-batch2stream` on Ubuntu, unload the mini's tunnel daemon, and check for one `linux_amd64` connector.
+
+## Time estimate
+
+| Step | Time |
+|---|---|
+| Phase 1, setup (mostly downloads and the Beam build) | ~1.5 h |
+| Phase 2, verify | ~1.5 h |
+| Phase 3, cutover | ~15 min |
+| Phase 4a, v6 + v7 training | ~3 h, unattended (to be re-measured on the M6) |
+| Phase 4b, Qwen 3.5 training | ~2–3 h, unattended |

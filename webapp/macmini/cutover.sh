@@ -15,11 +15,12 @@ UBUNTU=prapon@192.168.1.49
 
 [[ -f $CREDS ]] || { echo "ไม่พบ $CREDS (คัดลอกจาก b2s-macmini-transfer/)"; exit 1; }
 
-# 1) model + web (LaunchAgents) — เช็ค health ก่อนเปิด tunnel
+# 1) model (oMLX) + web (LaunchAgents) — เช็ค health ก่อนเปิด tunnel
+# oMLX ตอบ /health 503 จนกว่าโมเดลที่ pin ไว้จะโหลดเสร็จ จึงรอได้ถึง 5 นาที
 launchctl load -w ~/Library/LaunchAgents/com.praponb.batch2stream-model.plist 2>/dev/null || true
 launchctl load -w ~/Library/LaunchAgents/com.praponb.batch2stream-web.plist 2>/dev/null || true
 echo "รอโมเดลโหลด..."
-for _ in {1..60}; do
+for _ in {1..150}; do
   curl -sf -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health | grep -q '"model":"ok"' && break
   sleep 2
 done

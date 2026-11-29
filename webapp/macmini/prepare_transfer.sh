@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Phase 0 — รันบน MacBook M2: รวมของที่ไม่อยู่ใน git ไว้ที่ ~/b2s-macmini-transfer แล้วย้ายไป Mac mini ด้วย AirDrop/USB
+# Phase 0 — รันบน MacBook M2: รวมของที่ไม่อยู่ใน git ไว้ที่ ~/b2s-macmini-transfer แล้วย้ายไป Mac mini ด้วย rsync ผ่าน ssh (ห้ามผ่าน git/cloud)
 # ห้ามใส่โฟลเดอร์นี้ใน git หรือ cloud: มี credentials ของ tunnel
 # ไม่เอา config.yml ของ M2 ไปด้วย (มี route line-bot ที่ Ubuntu ไม่มี) — Mac mini ใช้ config เดียวกับ Ubuntu
 # release v6 ดาวน์โหลดช้า (~80 KB/s ⇒ ~17 นาที)
@@ -30,4 +30,4 @@ REL=$(find $T/x -name adapters.safetensors -not -path '*/__MACOSX/*' | head -1)
 rm -rf $T
 
 du -sh $XFER
-echo "ย้าย $XFER ไปไว้ที่ ~/b2s-macmini-transfer บน Mac mini (AirDrop/USB)"
+echo "ย้ายไป Mac mini: rsync -a $XFER/ b2s-mini:b2s-macmini-transfer/"

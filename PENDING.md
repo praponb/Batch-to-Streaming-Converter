@@ -1,21 +1,22 @@
 # Pending items
 
-Status as of 2026-10-22. Work is paused until the Mac mini arrives; resume with items 1–3. The Mac mini M6 (32 GB) arrives on 2026-11-01, and training is deferred until it's set up. The v7 data is already prepared (item 9). Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
+Status as of 2026-11-30. The plan now serves with **oMLX**, adds a **Qwen3.5-9B** candidate, and runs the whole migration from the terminal (only macOS Setup Assistant needs a screen). The code changes for it are done. Resume with items 1–3 when the Mac mini is set up. The v7 data is already prepared (item 9). Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
 
-## Decide before setup day (by 2026-11-01)
-1. [ ] **FileVault:** on (someone unlocks the disk by hand after a reboot or power cut) or off with automatic login (the site comes back by itself).
+## Decide before setup day
+1. [ ] **FileVault:** on (someone unlocks the disk by hand after a reboot or power cut) or off with automatic login (the site comes back by itself; recommended).
 2. [ ] **`line-bot.praponb.com`:** restore it on the Mac mini or retire it. It has returned 404 since the Ubuntu cutover on 2026-10-05.
 
 ## Mac mini migration (when it arrives)
-3. [ ] **Phase 1, setup:** macOS settings, network, SSH keys, clone the repo, copy `~/b2s-macmini-transfer` across (AirDrop/USB), run `webapp/macmini/setup.sh`.
-4. [ ] **Phase 2, verify:** v6 must score 19/20 with only HO9 failing. All 7 web examples must pass. Run the memory test with training and serving at the same time.
+3. [ ] **Phase 1, setup:** Setup Assistant + turn on SSH at the screen, then over SSH: macOS settings, Homebrew, `gh` login from the MacBook's token, `rsync` `~/b2s-macmini-transfer` across, clone the repo, run `webapp/macmini/setup.sh` (installs oMLX 0.8.4 and registers `b2s-v6`).
+4. [ ] **Phase 2, verify:** v6 served by oMLX (`benchmark.py --api-url … --api-model b2s-v6`) must score 19/20 with only HO9 failing. All 7 web examples must pass. Run the memory test with training and serving at the same time.
 5. [ ] **Phase 3, cutover:** `webapp/macmini/cutover.sh`.
-6. [ ] **Phase 4, about a week later:** update `CLAUDE.md`, `README.md` and `WORKLOG.md` for the new setup. Remove `llama.cpp/` and `.venv-gguf` from the MacBook. Remove the batch2stream model from Ubuntu.
+6. [ ] **Phase 5, about a week later:** update `CLAUDE.md`, `README.md` and `WORKLOG.md` for the new setup. Remove `llama.cpp/` and `.venv-gguf` from the MacBook. Remove the batch2stream model from Ubuntu.
 
 ## Training on the Mac mini (after the migration)
 7. [ ] Re-measure training and benchmark timings on the M6.
 8. [ ] Retrain v6 on the mini (`--adapter-path ./adapters_7b_v6_m6`) and check it still scores 19/20.
 9. [ ] **v7 to fix HO9**, the stream-to-stream join that selects a non-key column with no time columns. The data is ready (2026-10-22): `data_v7/` and `lora_config_7b_v7.yaml`. What's left: on the mini, run `nohup ./webapp/macmini/train_v6_v7.sh > train_v6_v7.log 2>&1 &` (covers items 8 and 9), then apply the deploy gate to its summary.
+9b. [ ] **Qwen3.5-9B candidate** on the same data (`lora_config_q35_9b_v7.yaml`): after item 9, run `nohup ./webapp/macmini/train_q35_v7.sh > train_q35_v7.log 2>&1 &`. Deploy the better of v7 and Qwen 3.5 only if it passes the gate, with `webapp/macmini/deploy_model.sh`.
 
 ## Fixed by the migration (no model work needed)
 10. [ ] Slow serving on the Ubuntu CPU (about 2.4 tok/s).
@@ -34,6 +35,12 @@ Status as of 2026-10-22. Work is paused until the Mac mini arrives; resume with 
 
 ## Done on 2026-10-13
 - `PENDING.md` committed and pushed (`ab6665c`). Nothing else is in progress.
+
+## Done on 2026-11-30
+- Migration plan revised for oMLX, Qwen 3.5 and a terminal-only setup (`macmini-m6-migration.md`).
+- oMLX serving: `webapp/run_model.sh`, `webapp/serving.env`, `webapp/macmini/omlx_settings.py`, `webapp/macmini/deploy_model.sh`, oMLX install in `setup.sh`. The web app passes `chat_template_kwargs` and strips `<think>` blocks.
+- `benchmark.py --api-url/--api-model` (benchmark what oMLX serves) and `--no-thinking`.
+- Qwen 3.5: `lora_config_q35_9b_v7.yaml` and `webapp/macmini/train_q35_v7.sh`. The chat template was checked: `data_v7` trains in the same format that serving uses with thinking off.
 
 ## Done on 2026-10-22
 - v7 data for HO9: `generate_dataset_10k.py` now varies the stream-join SELECT, `data_v7/` is generated, and `lora_config_7b_v7.yaml` is written. Not trained yet; that waits for the mini.
