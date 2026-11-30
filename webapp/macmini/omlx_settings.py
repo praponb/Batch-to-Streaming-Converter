@@ -58,13 +58,19 @@ def cmd_add(args):
     adapter = Path(args.adapter).resolve()
     if not (adapter / "adapter_config.json").is_file() or not (adapter / "adapters.safetensors").is_file():
         sys.exit(f"{adapter} needs adapter_config.json and adapters.safetensors")
-    try:
-        snapshot = Path(snapshot_download(args.base, local_files_only=True))
-    except Exception as e:  # noqa: BLE001
-        sys.exit(f"{args.base} is not in the HF cache ({type(e).__name__}); run: .venv/bin/hf download {args.base}")
+    base = Path(args.base).expanduser()
+    if base.is_dir():  # โฟลเดอร์ MLX ที่แปลงเอง (mlx_lm.convert) แทน HF repo
+        if not (base / "config.json").is_file():
+            sys.exit(f"{base} has no config.json; not an MLX model folder")
+        snapshot = base.resolve()
+    else:
+        try:
+            snapshot = Path(snapshot_download(args.base, local_files_only=True))
+        except Exception as e:  # noqa: BLE001
+            sys.exit(f"{args.base} is not in the HF cache ({type(e).__name__}); run: .venv/bin/hf download {args.base}")
 
     data = load()
-    folder = f"{args.base.split('/')[-1]}-{args.alias}"
+    folder = f"{args.base.rstrip('/').split('/')[-1]}-{args.alias}"
     old = folder_for_alias(data, args.alias)
     if old and old != folder:
         sys.exit(f"alias {args.alias} already belongs to {old}; remove it first")
@@ -116,7 +122,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add", help="add or update a served model")
-    a.add_argument("--base", required=True, help="HF repo of the base model, already downloaded")
+    a.add_argument("--base", required=True, help="HF repo of the base model (already downloaded) or a local MLX model folder")
     a.add_argument("--adapter", required=True, help="mlx-lm adapter folder")
     a.add_argument("--alias", required=True, help="API name, e.g. b2s-v6 (B2S_MODEL_NAME in webapp/serving.env)")
     a.add_argument("--pin", action="store_true", help="preload at start and keep loaded (the live model)")
