@@ -10,7 +10,7 @@ Operating guide for this repo. History and results are in `WORKLOG.md`; user-fac
 - **Rollback:** `b2s-v7` (Qwen2.5-Coder-7B + `adapters_7b_v7`, 20/20, Release `v7`) is still registered and pinned: set `B2S_MODEL_NAME=b2s-v7` in `webapp/serving.env` and run `./webapp/macmini/b2s_service.sh web-restart`. `b2s-v6` is registered but unpinned (loads on demand).
 - **oMLX memory guard:** the prefill ceiling is pinned at 14 GB. Three pinned models (v6 + v7 + the 9B, 13.55 GB) made oMLX reject **every** prompt with `prefill_memory_exceeded`, including the live one. Keep at most two pinned models, and after any `omlx_settings.py add --pin` send a test prompt to the live alias.
 - **Host:** Mac mini `praponb@192.168.1.50` (`ssh b2s-mini` from the MacBook). Cut over from Ubuntu on 2026-11-30 08:34 Bangkok. The tunnel has one `darwin_arm64` connector.
-- **No Ubuntu fallback any more (removed 2026-12-01):** the Ollama model `batch2stream:v6-q8` and `~/batch2stream/` are deleted on Ubuntu. Its disabled `batch2stream-web` / `cloudflared-batch2stream` units go with `sudo bash ~/remove_b2s_fallback.sh` (PENDING 4). Rollback is now only to `b2s-v7` on the mini.
+- **No Ubuntu fallback any more (removed 2026-12-01):** the Ollama model `batch2stream:v6-q8` and `~/batch2stream/` are deleted on Ubuntu. Its `batch2stream-web` / `cloudflared-batch2stream` units and `/etc/cloudflared-batch2stream` are removed too. Rollback is now only to `b2s-v7` on the mini.
 - **Git:** remote `github.com/praponb/Batch-to-Streaming-Converter` (private). The working branch is `b_pbv_main`; `main` holds merges.
 - **Open items:** `PENDING.md`.
 

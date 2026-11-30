@@ -18,7 +18,6 @@ The open items from [`PENDING.md`](PENDING.md), with their numbers there. `PENDI
 - [ ] **3a. About 2026-12-07:** if r3 has had no problems, decide whether to keep `b2s-v7` pinned (rollback) or unpin it. Keep **at most two pinned models**: the oMLX prefill ceiling is 14 GB, and three pinned (13.55 GB) made it reject every prompt.
 
 ### Phase 5 clean-up
-- [ ] **4. On Ubuntu, run yourself:** `sudo bash ~/remove_b2s_fallback.sh` removes the two disabled batch2stream units and `/etc/cloudflared-batch2stream` (the rest of the fallback was removed on 2026-12-01).
 - [ ] **6. Optional:** rename the mini (`PraponBs-Mac-Mini-M6`), and move its `gh` token from `~/.config/gh/hosts.yml` into the keychain (`gh auth login` at the mini's screen).
 
 ### Develop on the Mac mini

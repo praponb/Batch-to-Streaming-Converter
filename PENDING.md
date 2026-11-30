@@ -18,7 +18,7 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 - [x] Reboot test with only `ssh b2s-mini-unlock` passed (reboot 09:55, unlock about 10:04): with no login (`/dev/console` = root), all services and the tunnel came back by themselves, and the GPU read 19.3 TFLOPS.
 
 ## Phase 5 clean-up
-4. [ ] **User, on Ubuntu:** `sudo bash ~/remove_b2s_fallback.sh` removes the two disabled units (`batch2stream-web`, `cloudflared-batch2stream`) and `/etc/cloudflared-batch2stream`; it leaves `/etc/cloudflared` (inventory) alone. Already done on 2026-12-01: `ollama rm batch2stream:v6-q8`, `~/batch2stream/` deleted (23 GB), `webapp/ubuntu/` trimmed to `cloudflared-batch2stream.yml`.
+4. [x] **Done 2026-12-01 (user ran it, verified over SSH):** `sudo bash ~/remove_b2s_fallback.sh` removed the two disabled units (`batch2stream-web`, `cloudflared-batch2stream`) and `/etc/cloudflared-batch2stream`; it leaves `/etc/cloudflared` (inventory) alone. Already done on 2026-12-01: `ollama rm batch2stream:v6-q8`, `~/batch2stream/` deleted (23 GB), `webapp/ubuntu/` trimmed to `cloudflared-batch2stream.yml`.
 5. [x] Deleted 2026-12-01: `~/b2s-macmini-transfer` (1.9 GB) on the mini (the MacBook copy goes with the project removal on 2026-11-30). Everything in it is installed (tunnel credentials in `~/.cloudflared/` and `/etc/cloudflared-batch2stream/`, old adapters and `ckpt_eval/` in the repo, checksums checked on 2026-11-30), and the folder holds a spare copy of the tunnel credentials.
 6. [ ] Optional: rename the mini (`PraponBs-Mac-Mini-M6`), and move its `gh` token from `~/.config/gh/hosts.yml` into the keychain (`gh auth login` at the mini's screen).
 
