@@ -118,10 +118,10 @@ curl -s 127.0.0.1:8080/v1/models                                                
 grep -iE 'lora|adapter' ~/Library/Logs/batch2stream-model.log | tail -3           # adapter applied, no "refused"
 curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health  # {"model":"ok",...}
 ```
-- [ ] **Benchmark through oMLX:** `.venv/bin/python benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report benchmark_report_v6_omlx.md` must score **19/20, failing only HO9**.
+- [x] **Benchmark through oMLX:** `.venv/bin/python benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report benchmark_report_v6_omlx.md` must score **19/20, failing only HO9**.
   - If it doesn't: compare `benchmark_report_v6_omlx.outputs.json` with `benchmark_report_v6.outputs.json`. Then run the in-process benchmark (`benchmark.py --adapter ./adapters_7b_v6 --report benchmark_report_v6_macmini.md`). It tells you whether the cause is oMLX or the new mlx and chip. As a fallback, serve with `mlx_lm.server` and the adapter (`git show 4872bdc:batch2streaming-mlx/webapp/run_model.sh`) and come back to oMLX later.
-- [ ] **Web examples:** with `B2S_REQUIRE_ACCESS=0 B2S_MODEL_NAME=b2s-v6 .venv/bin/uvicorn webapp.app:app --port 8101`, run all 7 examples. They must be 7/7 valid in `validate_streaming.py`. Record tok/s.
-- [ ] **Memory test:** while a conversion runs, train 20 iterations on Qwen 3.5 (the heavier of the two training jobs):
+- [x] **Web examples:** with `B2S_REQUIRE_ACCESS=0 B2S_MODEL_NAME=b2s-v6 .venv/bin/uvicorn webapp.app:app --port 8101`, run all 7 examples. They must be 7/7 valid in `validate_streaming.py`. Record tok/s.
+- [x] **Memory test:** while a conversion runs, train 20 iterations on Qwen 3.5 (the heavier of the two training jobs):
   ```zsh
   HF_HUB_OFFLINE=1 .venv/bin/mlx_lm.lora --config lora_config_q35_9b_v7.yaml --iters 20 --adapter-path /tmp/b2s-memtest
   memory_pressure | tail -1          # also: vm_stat; "Peak mem" in the training output
@@ -131,9 +131,10 @@ curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health
 - Benchmark through oMLX: **19/20, only HO9 fails**. All 20 outputs are identical to the M2's `benchmark_report_v6.outputs.json`. About 35 tok/s; generation takes about 4 min.
 - Web examples through `/api/convert` on 8100: **7/7 valid**, 35 tok/s, no `<think>` in the output.
 - Memory test: **fails when Ollama's `sql2pyspark:latest` (5.7 GB) is loaded.** With that model, oMLX, conversions and Qwen3.5-9B training all running, Metal ran out of memory at the first training step. Training stopped, 5 conversions failed, and oMLX recovered by itself. **Passes without the Ollama model:** 20 iterations finished, all 28 conversions succeeded (20–35 tok/s while training), and nothing more went to swap. Ollama loads its model whenever someone uses sql2pyspark, so a long training run alongside serving isn't safe. See Phase 4.
+- Reboot test passed: reboot at 07:58, disk unlocked at 08:30. `praponb` was logged in automatically (Finder 13 s after the unlock), oMLX and the web app were back by 08:31 (health 200, `model: ok`), and Ollama, sql2pyspark, metalsql and both of their tunnels were running.
 - Fixed in `webapp/app.py`: oMLX reports a failure inside the stream as a `{"error": …}` chunk, and the page now shows it as an error. Before, it showed "done" with empty output.
 
-- [ ] **Reboot test (FileVault on).** It takes the mini's sql2pyspark and metalsql sites down for a few minutes, so pick a quiet time. Both password steps are typed by the user:
+- [x] **Reboot test (FileVault on).** It takes the mini's sql2pyspark and metalsql sites down for a few minutes, so pick a quiet time. Both password steps are typed by the user:
   ```zsh
   ssh -t b2s-mini 'sudo shutdown -r now'
   ssh b2s-mini-unlock                     # ~1 min later: pre-boot SSH, enter the password to unlock the disk
