@@ -8,6 +8,7 @@
 #          sudo launchctl unload -w /Library/LaunchDaemons/com.praponb.cloudflared-batch2stream.plist
 #          cloudflared tunnel info batch2stream     # ต้องเหลือ connector เดียว (linux_amd64)
 set -e
+export PATH=/opt/homebrew/bin:$PATH   # ssh b2s-mini '...' ไม่โหลด .zprofile จึงไม่มี brew ใน PATH (cloudflared)
 REPO=/Users/praponb/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx
 TUNNEL_ID=0644141d-f671-490f-a0f9-4f34fe6fe69f
 CREDS=$HOME/.cloudflared/$TUNNEL_ID.json
