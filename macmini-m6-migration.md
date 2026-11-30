@@ -184,10 +184,10 @@ Then run the 7 web examples, update the model name in `webapp/static/index.html`
 
 ## Phase 5: about a week later
 
-- [ ] Update `CLAUDE.md` (host, oMLX, environments with `.venv-omlx`, retraining and deploy steps, after-reboot checks), `README.md` and `WORKLOG.md`.
+- [x] Update `CLAUDE.md` (host, oMLX, environments with `.venv-omlx`, retraining and deploy steps, after-reboot checks), `README.md` and `WORKLOG.md` (2026-11-30; Phase 4 results added when training finishes).
 - [ ] On Ubuntu: `ollama rm batch2stream:v6-q8` and delete `~/batch2stream/model/` (~25 GB).
-- [ ] On the MacBook: remove `llama.cpp/` and `.venv-gguf`. Keep `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` **unloaded**; its config is different from the shared one.
-- [ ] Decide `line-bot.praponb.com` (open decision): restore it by adding its route to `webapp/ubuntu/cloudflared-batch2stream.yml`, or retire it.
+- [x] On the MacBook: remove `llama.cpp/` and `.venv-gguf` (done 2026-11-30). Keep `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` **unloaded**; its config is different from the shared one.
+- [x] `line-bot.praponb.com`: retired on 2026-11-30, and its DNS record deleted.
 
 ## After a reboot, check (Mac mini)
 

@@ -1,32 +1,33 @@
 # Pending items
 
-Status as of 2026-11-30. The plan now serves with **oMLX**, adds a **Qwen3.5-9B** candidate, and runs the whole migration from the terminal (only macOS Setup Assistant needs a screen). The code changes for it are done. Resume with items 1–3 when the Mac mini is set up. The v7 data is already prepared (item 9). Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
+Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini with oMLX** (cutover at 08:34 Bangkok). Phase 4 training is running. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
 
-## Decide before setup day
-1. [ ] **FileVault:** on (someone unlocks the disk by hand after a reboot or power cut) or off with automatic login (the site comes back by itself; recommended).
-2. [ ] **`line-bot.praponb.com`:** restore it on the Mac mini or retire it. It has returned 404 since the Ubuntu cutover on 2026-10-05.
+## Training on the Mac mini (Phase 4, running since 2026-11-30 08:43)
+1. [ ] `webapp/macmini/train_all.sh` (site offline for the run): v6 reproduction (`adapters_7b_v6_m6`), v7 (`adapters_7b_v7`, fix for HO9), and the Qwen3.5-9B candidate (`adapters_q35_9b_v7`), each benchmarked with its iteration-600 checkpoint.
+2. [ ] Apply the deploy gate to the summaries. If a candidate passes the gate in-process and again through oMLX, deploy it with `webapp/macmini/deploy_model.sh` (the user pre-approved this on 2026-11-30). If both pass, take the higher score; on a tie, v7.
+3. [ ] Record the M6 timings for Qwen3.5-9B in `CLAUDE.md`.
 
-## Mac mini migration (when it arrives)
-3. [ ] **Phase 1, setup:** Setup Assistant + turn on SSH at the screen, then over SSH: macOS settings, Homebrew, `gh` login from the MacBook's token, `rsync` `~/b2s-macmini-transfer` across, clone the repo, run `webapp/macmini/setup.sh` (installs oMLX 0.8.4 and registers `b2s-v6`).
-4. [ ] **Phase 2, verify:** v6 served by oMLX (`benchmark.py --api-url … --api-model b2s-v6`) must score 19/20 with only HO9 failing. All 7 web examples must pass. Run the memory test with training and serving at the same time.
-5. [ ] **Phase 3, cutover:** `webapp/macmini/cutover.sh`.
-6. [ ] **Phase 5, about a week later:** update `CLAUDE.md`, `README.md` and `WORKLOG.md` for the new setup. Remove `llama.cpp/` and `.venv-gguf` from the MacBook. Remove the batch2stream model from Ubuntu.
+## Phase 5 clean-up
+4. [ ] **About 2026-12-07:** remove the Ubuntu fallback (`ollama rm batch2stream:v6-q8`, delete `~/batch2stream/`, about 25 GB). Afterwards, `webapp/ubuntu/` only needs `cloudflared-batch2stream.yml` (the shared tunnel config).
+5. [ ] Optional: rename the mini (`PraponBs-Mac-Mini-M6`), and move its `gh` token from `~/.config/gh/hosts.yml` into the keychain (`gh auth login` at the mini's screen).
 
-## Training on the Mac mini (after the migration)
-7. [ ] Re-measure training and benchmark timings on the M6.
-8. [ ] Retrain v6 on the mini (`--adapter-path ./adapters_7b_v6_m6`) and check it still scores 19/20.
-9. [ ] **v7 to fix HO9**, the stream-to-stream join that selects a non-key column with no time columns. The data is ready (2026-10-22): `data_v7/` and `lora_config_7b_v7.yaml`. What's left: on the mini, run `nohup ./webapp/macmini/train_v6_v7.sh > train_v6_v7.log 2>&1 &` (covers items 8 and 9), then apply the deploy gate to its summary.
-9b. [ ] **Qwen3.5-9B candidate** on the same data (`lora_config_q35_9b_v7.yaml`): after item 9, run `nohup ./webapp/macmini/train_q35_v7.sh > train_q35_v7.log 2>&1 &`. Deploy the better of v7 and Qwen 3.5 only if it passes the gate, with `webapp/macmini/deploy_model.sh`.
-
-## Fixed by the migration (no model work needed)
-10. [ ] Slow serving on the Ubuntu CPU (about 2.4 tok/s).
-11. [ ] Ubuntu's Ollama swapping memory between batch2stream and the `sql2pyspark` models.
+## Develop on the Mac mini
+6. [ ] Review [`dev-on-macmini-plan.md`](dev-on-macmini-plan.md) (draft: decisions D1–D5), then run it after Phase 4.
 
 ## Low priority
 12. [ ] **Before making the repo public:** replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`, `webapp/macmini/` scripts) with placeholders.
 13. **Known limits, nothing to do:**
     - `data_v3` to `data_v5` can't be regenerated, but the files are kept.
     - The old adapters (`adapters_3b`, `adapters_7b`, `adapters_7b_v2`) still have the v1/v2 bugs. They're kept for reference only.
+
+## Done on 2026-11-30 (migration day)
+- Phase 1: `setup.sh` on the mini (05:55–05:58 Bangkok), with oMLX 0.8.4, both base models and the `b2s-v6` alias. `pmset` set. FileVault stays **on**: unlock with `ssh b2s-mini-unlock`.
+- Phase 2: v6 through oMLX scored 19/20 (only HO9), with outputs identical to the MacBook's. The 7 web examples were all valid. The memory test fails when Ollama's sql2pyspark model is loaded, so training always runs with the site offline. The reboot test passed.
+- Phase 3: cutover at 08:34. One `darwin_arm64` connector; Ubuntu's batch2stream units are disabled.
+- `line-bot.praponb.com` retired: DNS record deleted (to recreate: `cloudflared tunnel route dns <tunnel> line-bot.praponb.com`, plus a route in the tunnel config).
+- `llama.cpp/` and `.venv-gguf` deleted from the MacBook, and the mini's copy of `llama.cpp/` (634 MB) too.
+- Docs: `CLAUDE.md` and `README.md` rewritten for the Mac mini and oMLX.
+- Closed by the migration: slow serving on the Ubuntu CPU (2.4 → about 35 tok/s), and Ubuntu's Ollama swapping between batch2stream and sql2pyspark.
 
 ## Done on 2026-10-12
 - Mac mini migration plan and scripts (commits `2066ecd`, `b015a21`).

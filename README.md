@@ -57,13 +57,15 @@ batch2streaming-mlx/
 ├── adapters_7b_v3/               # LoRA adapters for Qwen2.5-Coder-7B-Instruct-4bit (trained on data_v3/)
 ├── adapters_7b_v4/               # Experimental: v3 continued on data_v4 (fixes HO7, but regresses on some column names)
 ├── adapters_7b_v5/               # LoRA adapters trained from scratch on data_v5/
-├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — served by the web app (as GGUF Q8_0 on Ubuntu)
-├── llama.cpp/                    # llama.cpp checkout used for GGUF conversion (also copied to the Ubuntu server for llama-quantize)
+├── data_v7/                      # v7 dataset: v6 + varied stream-join SELECT shapes (fix for HO9)
+├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — live (oMLX alias b2s-v6 on the Mac mini)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v6/)
 ├── lora_config_7b_v3.yaml        # Training config for adapters_7b_v3
 ├── lora_config_7b_v4.yaml        # Training config for adapters_7b_v4 (resumes from v3)
 ├── lora_config_7b_v5.yaml        # Training config for adapters_7b_v5
 ├── lora_config_7b_v6.yaml        # Training config for adapters_7b_v6
+├── lora_config_7b_v7.yaml        # Training config for adapters_7b_v7 (Qwen2.5-Coder-7B on data_v7)
+├── lora_config_q35_9b_v7.yaml    # Training config for adapters_q35_9b_v7 (Qwen3.5-9B on data_v7)
 ├── validate_streaming.py         # Runs generated code through real Flink 1.20 / Spark planners (.venv-validate)
 ├── benchmark.py                  # Validated benchmark: in-distribution + held-out prompts
 ├── benchmark_report.md           # Legacy keyword-only report for v2 (6/6, but none of the code runs)
@@ -71,18 +73,22 @@ batch2streaming-mlx/
 ├── benchmark_report_v4.md        # Validated benchmark report for v4 (15/18)
 ├── benchmark_report_v5.md        # Validated benchmark report for v5 (17/20)
 ├── benchmark_report_v6.md        # Validated benchmark report for v6 (19/20)
-├── benchmark_report_v6_ubuntu_q8.md  # v6 as GGUF Q8_0 on Ollama (Ubuntu CPU), the served build (19/20)
+├── benchmark_report_v6_omlx.md   # v6 served by oMLX on the Mac mini, the live build (19/20, outputs identical to v6)
+├── benchmark_report_v6_ubuntu_q8.md  # v6 as GGUF Q8_0 on Ollama (Ubuntu CPU), served 2026-10-05 to 2026-11-30 (19/20)
 ├── benchmark_report_v6_ubuntu_q4.md  # v6 as GGUF Q4_K_M (18/20: HO6 regression, not deployed)
 ├── benchmark_report_v2_validated.md  # Same validated benchmark for v2 (0/15)
 ├── webapp/                       # Web UI + API for batch2stream.praponb.com
-│   ├── ubuntu/                   # Ubuntu deployment (Ollama Modelfile, systemd units, install/cutover scripts)
-│   └── macmini/                  # Planned migration to a Mac mini (setup, transfer and cutover scripts)
+│   ├── macmini/                  # Mac mini: setup, cutover, oMLX model registry, deploy and training scripts
+│   ├── launchd/                  # LaunchAgents for oMLX (model) and the web app
+│   └── ubuntu/                   # Former Ubuntu deployment (fallback until ~2026-12-07); the tunnel config is shared
+├── macmini-m6-migration.md       # Mac mini migration plan and results
+├── PENDING.md                    # Checklist of open items
 ├── CLAUDE.md                     # Operating guide: environments, retraining workflow, deployment, gotchas
 ├── WORKLOG.md                    # History of changes, results per model version, open items
 └── README.md
 ```
 
-Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `llama.cpp/` are local-only. The live **v6 adapter** is attached to the [`v6` GitHub Release](../../releases/tag/v6).
+Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **v6 adapter** is attached to the [`v6` GitHub Release](../../releases/tag/v6).
 
 The v1/v2 prototype files (the `data/`, `data_10k/` and `data_2k_curated/` datasets, `prepare_dataset.py`, the A/B and keyword test scripts, `run_inference.py`, the root `Modelfile` and the fused 3B / GGUF export) were removed on 2026-10-12 because they carried the bugs fixed in v3. They are still in git history (commit `f57d405`).
 
@@ -173,63 +179,49 @@ v2's Flink answers fail to parse (`WATERMARK` inside `CREATE VIEW`), and its PyS
 
 ## Deployment & Serving
 
-The model is served through the web app (next section). To export an adapter to GGUF for Ollama, set up the conversion environment below, then follow "Deploying a new adapter to Ubuntu" in `CLAUDE.md` (merge with `mlx_lm.fuse --dequantize`, convert to f16 GGUF, quantize to Q8_0):
+The model is served by **[oMLX](https://github.com/jundot/omlx)** on a Mac mini M6 (32 GB): the 4-bit base model with the LoRA adapter applied **unmerged**, the same math as `mlx_lm` training and benchmarking. No merge, GGUF or quantization step is needed. Each served model is an alias (`b2s-v6`) registered with `webapp/macmini/omlx_settings.py`. A new adapter is deployed with `webapp/macmini/deploy_model.sh`, which registers it, benchmarks it through the oMLX API and then switches the web app. See "Serving" and "Retraining workflow" in `CLAUDE.md`.
 
-```bash
-python3 -m venv .venv-gguf
-.venv-gguf/bin/pip install torch gguf sentencepiece transformers numpy
-git clone https://github.com/ggerganov/llama.cpp.git
-```
+From 2026-10-05 to 2026-11-30 the model was served as GGUF Q8_0 through Ollama on an Ubuntu CPU server (2.4 tok/s). That procedure is in git history.
 
 ## Web App (batch2stream.praponb.com)
 
-A private web UI for the 7B v6 model. It runs on an Ubuntu server (CPU only) behind a Cloudflare Tunnel and is protected by Cloudflare Access. For serving, `adapters_7b_v6` is merged into the base model and converted to a GGUF Q8_0 file for Ollama. That build scores the same 19/20 on `benchmark.py` as the MLX adapter.
+A private web UI for the live model. It runs on the Mac mini behind a Cloudflare Tunnel and is protected by Cloudflare Access.
 
 ```text
-Browser ──> Cloudflare Access (email OTP) ──> Tunnel batch2stream ──> Ubuntu 127.0.0.1:8100  FastAPI (UI + /api)
-                                                                              │
-                                                                              └──> 127.0.0.1:11434  Ollama  batch2stream:v6-q8 (GGUF Q8_0)
+Browser ──> Cloudflare Access (email OTP) ──> Tunnel batch2stream ──> Mac mini 127.0.0.1:8100  FastAPI (UI + /api)
+                                                                                │
+                                                                                └──> 127.0.0.1:8080  oMLX  b2s-v6 (4-bit base + adapters_7b_v6)
 ```
 
 | File | Purpose |
 |---|---|
-| `webapp/app.py` | FastAPI app: serves the UI, `GET /api/patterns`, `GET /api/health`, and `POST /api/convert` (streams SSE; one generation at a time) |
+| `webapp/app.py` | FastAPI app: serves the UI, `GET /api/patterns`, `GET /api/health`, and `POST /api/convert` (streams SSE; one generation at a time; strips `<think>` blocks; passes model errors to the page) |
 | `webapp/prompts.py` | System prompt and per-pattern requirement templates matching `generate_dataset_10k.py` |
 | `webapp/static/index.html` | Single-page UI (target, pattern, window/watermark options, streaming highlighted output) |
-| `webapp/run_model.sh` / `webapp/run_web.sh` | Start the model server (port 8080) and web app (port 8100), localhost only |
-| `webapp/launchd/*.plist` | LaunchAgents that keep both services running on a Mac (local / rollback) |
-| `webapp/ubuntu/` | Ubuntu deployment: Ollama `Modelfile`, systemd units for the web app and tunnel connector, `install.sh` (run with sudo on the server), `cutover_mac.sh` |
+| `webapp/run_model.sh` / `webapp/run_web.sh` | Start oMLX (port 8080) and the web app (port 8100), localhost only |
+| `webapp/serving.env` | Which oMLX alias the web app uses (`B2S_MODEL_NAME`), chat template options, timeout |
+| `webapp/launchd/*.plist` | LaunchAgents that keep both services running |
+| `webapp/macmini/` | Setup, cutover, `omlx_settings.py`, `deploy_model.sh`, training pipelines, tunnel LaunchDaemon (see its README) |
 
 ### Run locally
 
 ```bash
-pip install -r webapp/requirements.txt
-./webapp/run_model.sh                                    # terminal 1
+./webapp/run_model.sh                                    # terminal 1 (needs .venv-omlx; see webapp/macmini/setup.sh)
 B2S_REQUIRE_ACCESS=0 ./webapp/run_web.sh                 # terminal 2, then open http://127.0.0.1:8100
 ```
 
 `/api/*` and `/` return `403` unless the `Cf-Access-Authenticated-User-Email` header (added by Cloudflare Access) is present. Set `B2S_REQUIRE_ACCESS=0` to skip this check for local testing.
 
-### Run as services (Ubuntu)
+### Run as services (Mac mini)
+
+`webapp/macmini/setup.sh` installs everything, and `webapp/macmini/cutover.sh` starts the services and the tunnel connector:
 
 ```bash
-# 1. on the Mac: fuse + convert (see CLAUDE.md "Deploying a new adapter to Ubuntu"), copy webapp/ and the GGUF to ~/batch2stream
-# 2. on the server
-cd ~/batch2stream/model && ollama create batch2stream:v6-q8 -f Modelfile
-sudo ~/batch2stream/webapp/ubuntu/install.sh      # batch2stream-web + cloudflared-batch2stream systemd units
-journalctl -u batch2stream-web -f
-```
-
-The `batch2stream` tunnel runs as its own `cloudflared-batch2stream` service. It is separate from any other tunnel on the server. Run only one connector for it at a time.
-
-### Run as services (Mac, MLX)
-
-```bash
-cp webapp/launchd/com.praponb.batch2stream-*.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.praponb.batch2stream-model.plist
-launchctl load ~/Library/LaunchAgents/com.praponb.batch2stream-web.plist
+launchctl list | grep batch2stream                       # model (oMLX) + web
 tail -f ~/Library/Logs/batch2stream-*.log
 ```
+
+The `batch2stream` tunnel runs as its own LaunchDaemon (`com.praponb.cloudflared-batch2stream`) with the config in `webapp/ubuntu/cloudflared-batch2stream.yml`. Run only one connector for it at a time, or several with identical configs.
 
 ## Hardware Benchmarks
 
@@ -241,6 +233,8 @@ tail -f ~/Library/Logs/batch2stream-*.log
 | Qwen 2.5 Coder 7B (v3) | 4-bit | QLoRA Training (BS=1, 16 layers, rank 16) | — | ~45–55 tok/s (training) | MacBook Air M2 (16GB) |
 | Qwen 2.5 Coder 7B (v6) | 4-bit | Inference via web app | — | ~15 tok/s | MacBook Air M2 (16GB) |
 | Qwen 2.5 Coder 7B (v6) | GGUF Q8_0 (Ollama) | Inference via web app | ~8.5 GB | ~2.4 tok/s | Ryzen 5 PRO 3400G, CPU only (Ubuntu) |
+| Qwen 2.5 Coder 7B (v6) | 4-bit + unmerged LoRA (oMLX) | Inference via web app | — | ~35 tok/s | Mac mini M6 (32GB) |
+| Qwen 2.5 Coder 7B | 4-bit | QLoRA Training (BS=1, 16 layers, rank 16) | — | ~2.5 s/iteration | Mac mini M6 (32GB) |
 
 ## License
 
