@@ -37,7 +37,8 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 - oMLX: `b2s-v6` alias removed; `b2s-q38-r3` (live) and `b2s-v7` (rollback) stay pinned.
 - Ubuntu: `batch2stream:v6-q8` and `~/batch2stream/` (23 GB) deleted; the sudo part is item 4.
 - Project folders: the 12 retired adapter folders moved to `~/b2s-archive/adapters/`; `data_v3`–`data_v6` removed from the repo (in git history); empty checkpoint folders in `ckpt_eval/` removed (reports kept). Added `after-reboot.md`.
-- Training configs: `lora_config_7b_v3.yaml`–`lora_config_7b_v6.yaml` removed (in git history); `lora_config_7b_v7.yaml` (rollback) stays.
+- Training configs: `lora_config_7b_v3.yaml`–`lora_config_7b_v6.yaml` and the retired 9B configs (`q35_9b_v7`, `q38_9b_v7`, `q38_9b_r1`, `q38_9b_r2`) removed (in git history: `git checkout d08ecc1 -- <file>`); `lora_config_7b_v7.yaml` (rollback) and `lora_config_q38_9b_r3.yaml` (live) stay. `~/b2s-archive/adapters/` is kept for now (the only copy of the v6 weights).
+- Logs: only `train_7b_v7.log` (rollback) and `train_q38_9b_r3.log` / `train_q38_9b_r3_all.log` (live) are kept; the other 16 training and pipeline logs are in git history (`git checkout d08ecc1 -- <file>`), and the local logs in `ckpt_eval/` are deleted.
 - Benchmark reports: only the live (r3) and rollback (v7) reports are kept, in-process and oMLX; the other 27 files are in git history (`git checkout 77ebf69 -- <file>`).
 - GitHub: release `v6` deleted (the `v6` tag stays); `webapp/macmini/m2-versions/`, `webapp/macmini/prepare_transfer.sh` and all of `webapp/ubuntu/` except `cloudflared-batch2stream.yml` removed from the repo; smoke logs ignored.
 

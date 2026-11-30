@@ -1,6 +1,6 @@
-# QLoRA config for adapters_q35_9b_v7: Qwen3.5-9B trained from scratch on data_v7, same settings as
-# lora_config_7b_v7.yaml so the two bases compare fairly.
-#   mlx_lm.lora --config lora_config_q35_9b_v7.yaml   (or webapp/macmini/train_q35_v7.sh)
+# QLoRA config for adapters_q38_9b_r3, the live model: the Qwen3.8-9B distill (local 4-bit conversion)
+# trained from scratch on data_v7. Round 3 of 3: 16 layers, learning rate 5e-5, LoRA dropout 0.05 (20/20).
+#   ./webapp/macmini/train_q38_round.sh r3   (or: mlx_lm.lora --config lora_config_q38_9b_r3.yaml)
 # Thinking: mlx_lm renders each answer as "<think>\n\n</think>\n\n" + answer, which matches serving with
 # enable_thinking=false exactly (checked 2026-11-30). The prompt mask stops a few tokens short of that
 # empty think block, so it is trained too, which only teaches the model to keep it empty.
