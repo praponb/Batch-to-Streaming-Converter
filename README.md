@@ -51,10 +51,6 @@ batch2streaming-mlx/
 ├── adapters_7b_v7/               # LoRA adapters trained from scratch on data_v7/ — live 2026-11-30 16:09–22:31 (oMLX alias b2s-v7, kept for rollback)
 ├── adapters_q38_9b_r3/           # Qwen3.8-9B distill LoRA on data_v7, tuning round 3 — live since 2026-11-30 22:31 (oMLX alias b2s-q38-r3)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v7/)
-├── lora_config_7b_v3.yaml        # Training config for adapters_7b_v3
-├── lora_config_7b_v4.yaml        # Training config for adapters_7b_v4 (resumes from v3)
-├── lora_config_7b_v5.yaml        # Training config for adapters_7b_v5
-├── lora_config_7b_v6.yaml        # Training config for adapters_7b_v6
 ├── lora_config_7b_v7.yaml        # Training config for adapters_7b_v7 (Qwen2.5-Coder-7B on data_v7)
 ├── lora_config_q35_9b_v7.yaml    # Training config for adapters_q35_9b_v7 (Qwen3.5-9B on data_v7)
 ├── lora_config_q38_9b_v7.yaml    # Training config for adapters_q38_9b_v7 (community Qwen3.8-9B distill on data_v7)
@@ -138,12 +134,12 @@ mlx_lm.lora --config lora_config_7b_v7.yaml
 
 On a MacBook Air M2 (16GB) this runs at about 55 tok/s, roughly 6.5 s per iteration (about 1 hour 25 minutes). Stop the web app's model server first, since both won't fit in memory.
 
-### 7B Model v3 / v4 / v5 (Previous)
+### 7B Model v3–v6 (Previous)
 
-- `lora_config_7b_v3.yaml` trains on `data_v3` (the published `adapters_7b_v3` is the iteration 800 checkpoint of a 1,000-iteration run that was stopped at iteration 980).
-- `lora_config_7b_v4.yaml` continues v3 for 400 iterations on `data_v4`. It fixed the stream-join failures but started writing `kafka` in place of unfamiliar column names, which is why v5 adds varied column names and retrains from scratch.
-- `lora_config_7b_v5.yaml` trains from scratch on `data_v5`. v6 (`lora_config_7b_v6.yaml`) uses the same settings on `data_v6`, which adds many more prompt phrasings and layouts.
-- These configs need their dataset restored from git history first (see "Generate Training Datasets").
+- v3 trained on `data_v3` (the published `adapters_7b_v3` was the iteration 800 checkpoint of a 1,000-iteration run stopped at iteration 980).
+- v4 continued v3 for 400 iterations on `data_v4`. It fixed the stream-join failures but started writing `kafka` in place of unfamiliar column names, which is why v5 added varied column names and retrained from scratch.
+- v5 trained from scratch on `data_v5`; v6 used the same settings on `data_v6`, which adds many more prompt phrasings and layouts.
+- Their configs (`lora_config_7b_v3.yaml`–`lora_config_7b_v6.yaml`) and datasets were removed on 2026-12-01 and stay in git history: `git checkout 427ec1a -- lora_config_7b_v6.yaml data_v6`.
 
 ### 7B v2 and 3B (Prototypes)
 
