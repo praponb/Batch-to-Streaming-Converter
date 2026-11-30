@@ -6,10 +6,13 @@ real Flink / Spark planners (validate_streaming.py in .venv-validate) plus per-c
   python3 benchmark.py --model mlx-community/Qwen3.5-9B-MLX-4bit --no-thinking --adapter ./adapters_q35_9b_v7 --report r.md
   # What oMLX actually serves (model alias from ~/.omlx/model_settings.json)
   python3 benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report r.md
+  # New-pattern suite (benchmark_np.py); --reference scores the hand-written answers instead of a model
+  python3 benchmark.py --suite np --api-url http://127.0.0.1:8080 --api-model b2s-q38-r3 --no-thinking --report r.md
 
-Cases are split into
+Suite "core" (default, the deploy gate) is split into
   - in-distribution: the web app's canonical prompt for each of the 7 patterns
   - held-out: unseen tables/columns, loose phrasing, unusual intervals, lowercase/one-line SQL
+Suite "np" (benchmark_np.py): SQL shapes data_v7 never shows (session windows, Top-N, HAVING, ...).
 """
 import argparse
 import json
@@ -211,7 +214,7 @@ def write_report(path, source, rows):
         "- **Validation:** Flink SQL planned by Apache Flink 1.20 (`EXPLAIN`), PySpark executed on local Spark (see `validate_streaming.py`)",
         f"- **Overall Score:** **{passed}/{len(rows)} ({passed / len(rows):.0%})**",
     ]
-    for subset in ("in-dist", "held-out"):
+    for subset in dict.fromkeys(r["case"]["set"] for r in rows):
         sub = [r for r in rows if r["case"]["set"] == subset]
         lines.append(f"  - {subset}: {sum(r['pass'] for r in sub)}/{len(sub)}")
     lines += ["", "## Summary", "", "| ID | Set | Case | Runs in Flink/Spark | Semantic checks | Result | Tokens | Time |", "|---|---|---|---|---|---|---|---|"]
@@ -242,21 +245,36 @@ def main():
     ap.add_argument("--report", required=True)
     ap.add_argument("--max-tokens", type=int, default=1024)
     ap.add_argument("--from-outputs", action="store_true", help="re-validate the saved generations instead of generating")
+    ap.add_argument("--suite", choices=["core", "np"], default="core",
+                    help="core = the 20-case deploy gate (default); np = new-pattern suite in benchmark_np.py")
+    ap.add_argument("--reference", action="store_true", help="score the suite's hand-written reference answers (np only)")
     args = ap.parse_args()
+    global CASES
+    if args.suite == "np":
+        from benchmark_np import CASES as NP_CASES
+        CASES = NP_CASES
+    if args.reference and args.suite != "np":
+        ap.error("--reference needs --suite np")
     if args.api_url and not args.api_model:
         ap.error("--api-url needs --api-model")
-    if not (args.api_url or args.adapter or args.from_outputs):
-        ap.error("give --adapter, --api-url or --from-outputs")
+    if not (args.api_url or args.adapter or args.from_outputs or args.reference):
+        ap.error("give --adapter, --api-url, --from-outputs or --reference")
 
-    if args.api_url:
+    if args.reference:
+        source = ["- **Answers:** hand-written references (`benchmark_np_reference.py`)"]
+    elif args.api_url:
         source = [f"- **Served Model:** `{args.api_model}` at `{args.api_url}` (OpenAI API)"]
     else:
         source = [f"- **Base Model:** `{args.model}`", f"- **LoRA Adapter:** `{args.adapter}`"]
+    source.append(f"- **Suite:** `{args.suite}` ({len(CASES)} cases)")
     if args.no_thinking:
         source.append("- **Chat template:** `enable_thinking=False`")
 
     outputs_path = Path(args.report).with_suffix(".outputs.json")
-    if args.from_outputs:
+    if args.reference:
+        from benchmark_np_reference import REFERENCE
+        outputs = [{"output": REFERENCE[c["id"]], "elapsed": 0.0, "tokens": 0} for c in CASES]
+    elif args.from_outputs:
         outputs = json.loads(outputs_path.read_text())
     elif args.api_url:
         outputs = generate_api(args.api_url, args.api_model, args.max_tokens, args.no_thinking)
