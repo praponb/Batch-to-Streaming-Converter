@@ -2,11 +2,12 @@
 
 Operating guide for this repo. History and results are in `WORKLOG.md`; user-facing docs are in `README.md`; the checklist is in `PENDING.md`.
 
-**What it is:** QLoRA fine-tuning of `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit` (and a Qwen3.5-9B candidate) to convert batch SQL into Apache Flink SQL and PySpark Structured Streaming. The live model is served privately at https://batch2stream.praponb.com from a **Mac mini M6 (32 GB)** with **oMLX**. The same machine trains models.
+**What it is:** QLoRA fine-tuning of `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit` (Qwen3.5-9B and Qwen3.8 candidates were tried and lost) to convert batch SQL into Apache Flink SQL and PySpark Structured Streaming. The live model is served privately at https://batch2stream.praponb.com from a **Mac mini M6 (32 GB)** with **oMLX**. The same machine trains models.
 
 ## Current state (2026-11-30)
 
-- **Live model:** oMLX alias `b2s-v6` = the 4-bit Qwen2.5-Coder-7B base + `adapters_7b_v6`, applied unmerged. It scores 19/20 on `benchmark.py` (only HO9 fails), with outputs identical to the MacBook's MLX run. The adapter weights aren't in git; they're on the GitHub Release `v6`.
+- **Live model (since 2026-11-30 16:09 Bangkok):** oMLX alias `b2s-v7` = the 4-bit Qwen2.5-Coder-7B base + `adapters_7b_v7`, applied unmerged. It scores 20/20 on `benchmark.py`, both in-process and through oMLX, at about 35 tok/s; its iteration-600 checkpoint is also 20/20. The adapter weights aren't in git; they're on the GitHub Release `v7`.
+- **Rollback:** `b2s-v6` (`adapters_7b_v6`, 19/20, Release `v6`) is still registered and pinned in oMLX: set `B2S_MODEL_NAME=b2s-v6` in `webapp/serving.env` and run `./webapp/macmini/b2s_service.sh web-restart`. Unpin or remove it once v7 has proven itself.
 - **Host:** Mac mini `praponb@192.168.1.50` (`ssh b2s-mini` from the MacBook). Cut over from Ubuntu on 2026-11-30 08:34 Bangkok. The tunnel has one `darwin_arm64` connector.
 - **Fallback until about 2026-12-07:** Ubuntu (`prapon@192.168.1.49`) still has Ollama `batch2stream:v6-q8`, with its `batch2stream-web` and `cloudflared-batch2stream` units disabled. The rollback steps are at the top of `webapp/macmini/cutover.sh`. After that date, remove them (see `PENDING.md`).
 - **Git:** remote `github.com/praponb/Batch-to-Streaming-Converter` (private). The working branch is `b_pbv_main`; `main` holds merges.
@@ -53,7 +54,7 @@ Over SSH, the mini's login keychain is locked and `PATH` lacks `/opt/homebrew/bi
 | `.venv-validate` | 3.11 (uv) | apache-flink 1.20, pyspark 4.3, apache-beam 2.48, Java 17 at `/opt/homebrew/opt/openjdk@17` | `validate_streaming.py` only |
 | `.venv-omlx` | 3.13 (uv) | oMLX 0.8.4 from the sha-pinned release wheel (native kernels included) | serving (`webapp/run_model.sh`) |
 
-Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/huggingface`: `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit` and `mlx-community/Qwen3.5-9B-MLX-4bit`. Don't use `mlx-community/Qwen3.5-9B-4bit`, which was built from the Base model. `webapp/macmini/m2-versions/` has the MacBook's exact package versions; v6 reproduced without them.
+Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/huggingface`: `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit`, `mlx-community/Qwen3.5-9B-MLX-4bit` and the bf16 source `empero-ai/Qwen3.8-9B-Distill`. Its 4-bit MLX conversion is the local folder `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit` (made by `train_q38_9b_v7.sh`); `omlx_settings.py add --base` also accepts such a folder. Don't use `mlx-community/Qwen3.5-9B-4bit`, which was built from the Base model. `webapp/macmini/m2-versions/` has the MacBook's exact package versions; v6 reproduced without them.
 
 ## Serving (oMLX)
 
@@ -86,9 +87,10 @@ Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/hug
    - Rollback: set `B2S_MODEL_NAME` back and run `./webapp/macmini/b2s_service.sh web-restart`.
 
 **Timings on the M6** (the M2 took 6.3–7 s per iteration and ~8 min per benchmark):
-- Qwen2.5-7B training: about 2.5 s per iteration, so 800 iterations take about 35 min.
 - Benchmark through oMLX: about 4 min.
-- Qwen3.5-9B: filled in after the first run (see `WORKLOG.md` 2026-11-30).
+- Qwen2.5-7B training (healthy GPU, measured 2026-11-30): about 280 tok/s, 1.1 s per iteration, so 800 iterations take about 15 min. An in-process benchmark takes about 5 min.
+- Qwen3.5-9B and the Qwen3.8-9B distill: about 55 tok/s, 6.3 s per iteration, 800 iterations in about 84 min (the Gated DeltaNet layers are slower to train). An in-process benchmark of a 9B takes about 5 min.
+- Qwen3.8-27B (4-bit, 16 GB): inference 9.7 tok/s; training runs out of Metal memory even with 8 LoRA layers and nothing else loaded (the GPU limit is 25 GB of 32). Don't retry it on this machine.
 
 mlx-lm 0.32 prints training progress as a table (iteration, loss, tok/s, tokens) instead of the old `Iter N:` lines, so grep for `save` or the iteration number, not `Iter`.
 
@@ -117,4 +119,6 @@ curl -s -o /dev/null -w '%{http_code}\n' https://batch2stream.praponb.com/      
 - Qwen 3.5: serve and benchmark with thinking off (`--no-thinking`, `B2S_CHAT_TEMPLATE_KWARGS`). The template then emits an empty `<think>\n\n</think>\n\n`, which mlx-lm training also renders, so `data_v7` needs no change. oMLX treats `Qwen3.5-9B-MLX-4bit` as a VLM. Its LoRA loader handles that (`language_model`), but check the first deploy.
 - **Start long jobs at normal priority:** `ssh b2s-mini 'cd … && zsh -o no_bg_nice -c "nohup ./webapp/macmini/train_all.sh > train_all.log 2>&1 &"'`. zsh's `BG_NICE` otherwise runs `&` jobs at nice 5, and only root can raise the priority back. Add `caffeinate -dimsu -w <pid>`.
 - **GPU slowdown (2026-11-30, cause unknown):** training started at about 170 tok/s, fell to about 30 within 10 min and stayed there after a restart. Serving dropped from 35 to 5.4 tok/s, and a 4096³ fp16 matmul (`gpu_probe_mm.py`) gave 2.4 TFLOPS. No other process was using the GPU, and the driver's `Device Utilization %` reads 0 even under load, so don't trust it. Measure with the matmul probe before and during long jobs.
+- **Qwen3.8 (2026-11-30):** there is no official Qwen3.8 model small enough to train here (official sizes: 27B, Flash-Next at 111 GB in 4-bit, 2.4T). "Qwen3.8-9B" is `empero-ai/Qwen3.8-9B-Distill`, a community SFT of Qwen3.5-9B with the same architecture and an identical chat template, so `data_v7` and the Qwen 3.5 thinking-off settings apply unchanged. It ships as one bf16 `model.safetensors` (no index) with vision and MTP weights, which `mlx_lm.convert` drops. On `data_v7` it scored 18/20 (HO4 corrupts `rental_time`, HO9), so it was not deployed.
+- `deploy_model.sh` asks with `read -q`, which needs a terminal. In a session without one, run its steps by hand (model-stop, `omlx_settings.py add`, model-start, API benchmark, edit `serving.env`, web-restart).
 - If you ever serve from GGUF again (Ubuntu fallback): quantize to **Q8_0**, not Q4/Q6. With v6, Q4_K_M (18/20) and Q6_K both dropped HO6's explicit "within 30 minutes" bound. The old GGUF and Ollama procedure is in git history (`CLAUDE.md` before 2026-11-30).
