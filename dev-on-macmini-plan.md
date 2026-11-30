@@ -105,7 +105,7 @@ Nothing on the MacBook is deleted for 2 weeks. To go back: on the MacBook, `cd â
 - **D2 Claude login over SSH:** unlock the keychain once per boot inside tmux.
 - **D3 Checkout:** single live checkout with the working rules above; a worktree for bigger refactors.
 - **D4 Git:** commit and push only when the user asks.
-- **D5 MacBook clean-up:** after 2 weeks, about 2026-12-14.
+- **D5 MacBook clean-up:** changed on 2026-11-30 to **now**: the user removes the project from the MacBook after checking that every file is on the mini.
 
 ## Progress
 
@@ -115,4 +115,4 @@ Nothing on the MacBook is deleted for 2 weeks. To go back: on the MacBook, `cd â
 - [ ] Step 2: the user unlocks the keychain in tmux and checks that `claude` is logged in (`/login` if not).
 - [ ] Step 4: commit the Phase 4 reports, when the user asks.
 - [ ] Step 5: smoke test on the mini after Phase 4.
-- [ ] Step 7: MacBook clean-up on about 2026-12-14.
+- [x] Step 7: MacBook clean-up. Checked on 2026-11-30: no unpushed commits, tags, stashes, hooks or LFS files; 58 ignored files (2.3 GB) identical on the mini; old logs and the subfolder-key memory archived in `~/b2s-archive-m2/` on the mini. The user deletes the MacBook copy (list in the chat on 2026-11-30).

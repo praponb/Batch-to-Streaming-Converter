@@ -31,7 +31,7 @@ Rules, because the dev box is also the live server:
 - sudo steps go to the user.
 - Commit and push only when the user asks.
 
-The MacBook's checkout is kept untouched as a fallback until about 2026-12-14 (`dev-on-macmini-plan.md`).
+The project was removed from the MacBook on 2026-11-30 (decision D5 changed from "after 2 weeks" to "now"). The MacBook is only an SSH client (`ssh b2s-mini`, `ssh b2s-mini-unlock`). Its old logs and notes are in `~/b2s-archive-m2/` on the mini.
 
 ## Machines
 

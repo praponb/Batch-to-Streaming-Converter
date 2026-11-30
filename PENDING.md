@@ -16,7 +16,7 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 
 ## Phase 5 clean-up
 4. [ ] **About 2026-12-07:** remove the Ubuntu fallback (`ollama rm batch2stream:v6-q8`, delete `~/batch2stream/`, about 25 GB). Afterwards, `webapp/ubuntu/` only needs `cloudflared-batch2stream.yml` (the shared tunnel config).
-5. [ ] **About 2026-12-14** (when the MacBook fallback ends): delete `~/b2s-macmini-transfer` (1.9 GB) on **both** the MacBook and the mini. Everything in it is installed (tunnel credentials in `~/.cloudflared/` and `/etc/cloudflared-batch2stream/`, old adapters and `ckpt_eval/` in the repo, checksums checked on 2026-11-30), and the folder holds a spare copy of the tunnel credentials.
+5. [ ] Delete `~/b2s-macmini-transfer` (1.9 GB) on the mini (the MacBook copy goes with the project removal on 2026-11-30). Everything in it is installed (tunnel credentials in `~/.cloudflared/` and `/etc/cloudflared-batch2stream/`, old adapters and `ckpt_eval/` in the repo, checksums checked on 2026-11-30), and the folder holds a spare copy of the tunnel credentials.
 6. [ ] Optional: rename the mini (`PraponBs-Mac-Mini-M6`), and move its `gh` token from `~/.config/gh/hosts.yml` into the keychain (`gh auth login` at the mini's screen).
 
 ## Develop on the Mac mini
