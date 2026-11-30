@@ -85,9 +85,8 @@ echo "== 8) โมเดลที่ oMLX เสิร์ฟ: b2s-v6 = $BASE + a
 HF_HUB_OFFLINE=1 .venv/bin/python webapp/macmini/omlx_settings.py add --base $BASE --adapter ./adapters_7b_v6 --alias b2s-v6 --pin
 grep -q '^B2S_MODEL_NAME=b2s-v6$' webapp/serving.env || echo "หมายเหตุ: webapp/serving.env ไม่ได้ชี้ไปที่ b2s-v6"
 
-echo "== 9) LaunchAgents สำหรับ model (oMLX) + web (ติดตั้งไว้ แต่ยังไม่ load — load ตอน Phase 2 / cutover.sh)"
-mkdir -p ~/Library/LaunchAgents
-cp webapp/launchd/com.praponb.batch2stream-{model,web}.plist ~/Library/LaunchAgents/
+echo "== 9) model (oMLX) + web เป็น LaunchDaemons (start ตอนปลดล็อก FileVault โดยไม่ต้อง login): รันแยกด้วย sudo ตอน Phase 2"
+echo "   sudo ./webapp/macmini/install_daemons.sh"
 
 echo "== 10) ไม่ sleep, เปิดเครื่องเองหลังไฟดับ"
 sudo pmset -a sleep 0 disksleep 0 powernap 0 autorestart 1 womp 1
@@ -96,7 +95,7 @@ pmset -g | grep -E ' (sleep|autorestart|womp) '
 cat <<'EOF'
 
 เสร็จ Phase 1 — ต่อด้วย Phase 2 (ดู macmini-m6-migration.md):
-  launchctl load -w ~/Library/LaunchAgents/com.praponb.batch2stream-{model,web}.plist
+  sudo ./webapp/macmini/install_daemons.sh
   .venv/bin/python benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report benchmark_report_v6_omlx.md
   ต้องได้ 19/20 และพลาดแค่ HO9 ก่อนจะรัน cutover.sh
 EOF

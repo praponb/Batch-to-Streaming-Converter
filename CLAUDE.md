@@ -12,11 +12,32 @@ Operating guide for this repo. History and results are in `WORKLOG.md`; user-fac
 - **Git:** remote `github.com/praponb/Batch-to-Streaming-Converter` (private). The working branch is `b_pbv_main`; `main` holds merges.
 - **Open items:** `PENDING.md`.
 
+## Where to work
+
+Develop on the **Mac mini**, in the live checkout `~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx`. Connect from the MacBook:
+
+```zsh
+ssh -t b2s-mini
+tmux new -A -s b2s                                                  # reattach if the session exists
+security unlock-keychain ~/Library/Keychains/login.keychain-db       # once per boot, so claude and gh can use the keychain
+cd ~/GitHub/Batch-to-Streaming-Converter && claude                   # start in the parent folder: the project memory is keyed to it
+```
+
+Rules, because the dev box is also the live server:
+- An edit goes live only when its service restarts (`./webapp/macmini/b2s_service.sh web-restart`, or `deploy_model.sh` for models). Test web changes on port 8101 first. Use `git worktree add ../b2s-dev <branch>` for bigger refactors.
+- Train only with the model agent unloaded (see "Memory" below).
+- Don't `git pull` changes to a `train_*.sh` script while it runs: zsh reads scripts as it goes.
+- Never touch the sql2pyspark, metalsql or Ollama services.
+- sudo steps go to the user.
+- Commit and push only when the user asks.
+
+The MacBook's checkout is kept untouched as a fallback until about 2026-12-14 (`dev-on-macmini-plan.md`).
+
 ## Machines
 
 | Machine | Role | Notes |
 |---|---|---|
-| Mac mini M6, 32 GB, macOS 27 (`b2s-mini`, 192.168.1.50) | Serving + training | Also runs the user's **sql2pyspark** and **metalsql** sites (Ollama `sql2pyspark:*`, LaunchDaemons `com.praponb.{ollama,sql2pyspark,metalsql,cloudflared-sql2pyspark,cloudflared-metalsql}`). **Never touch those.** FileVault is on: after a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. That also logs `praponb` in, so the LaunchAgents start. |
+| Mac mini M6, 32 GB, macOS 27 (`b2s-mini`, 192.168.1.50) | Serving + training | Also runs the user's **sql2pyspark** and **metalsql** sites (Ollama `sql2pyspark:*`, LaunchDaemons `com.praponb.{ollama,sql2pyspark,metalsql,cloudflared-sql2pyspark,cloudflared-metalsql}`). **Never touch those.** FileVault is on: after a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. That does **not** log `praponb` in, which is why batch2stream runs as LaunchDaemons. |
 | MacBook Air M2, 16 GB | Former dev/training machine | SSH to LAN hosts needs `ProxyCommand nc %h %p` (macOS quirk). Its tunnel daemon `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` must stay **unloaded**. |
 | Ubuntu server (`prapon@192.168.1.49`) | inventory, other projects; batch2stream fallback until ~2026-12-07 | Its `cloudflared.service` is the inventory tunnel: never edit it for batch2stream. |
 
@@ -36,9 +57,10 @@ Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/hug
 
 ## Serving (oMLX)
 
-- `com.praponb.batch2stream-model` (LaunchAgent) → `webapp/run_model.sh` → `omlx serve --model-dir ./models` on 127.0.0.1:8080. `/health` returns 503 until pinned models have loaded (a few seconds).
+- **Services are LaunchDaemons that run as `praponb`** (since 2026-11-30 09:52; installed by `sudo webapp/macmini/install_daemons.sh`), so they start as soon as the disk is unlocked, with no login. Control them **without sudo** through `webapp/macmini/b2s_service.sh status|model-stop|model-start|model-restart|web-restart`. The model daemon stays alive only while `~/.b2s/model-off` is absent: `model-stop` creates the flag and kills oMLX, and `model-start` removes it so launchd starts oMLX again. The old LaunchAgents are in `~/Library/LaunchAgents.disabled/`.
+- `com.praponb.batch2stream-model` → `webapp/run_model.sh` → `omlx serve --model-dir ./models` on 127.0.0.1:8080. `/health` returns 503 until pinned models have loaded (a few seconds).
 - `models/<base>-<alias>` are symlinks to the base models in the HF cache. `~/.omlx/model_settings.json` gives each one its alias, `lora_adapter`, `is_pinned` and thinking setting. Manage them **only** with `webapp/macmini/omlx_settings.py add|remove|list`, and only while oMLX is stopped. oMLX also lists every model in the HF cache; only the pinned aliases are loaded at start.
-- `com.praponb.batch2stream-web` (LaunchAgent) → `webapp/run_web.sh` → uvicorn `webapp.app:app` on 127.0.0.1:8100. It reads `webapp/serving.env`: `B2S_MODEL_NAME` (the oMLX alias to use), `B2S_CHAT_TEMPLATE_KWARGS` (`enable_thinking: false` for Qwen 3.5) and `B2S_READ_TIMEOUT`.
+- `com.praponb.batch2stream-web` → `webapp/run_web.sh` → uvicorn `webapp.app:app` on 127.0.0.1:8100. It reads `webapp/serving.env`: `B2S_MODEL_NAME` (the oMLX alias to use), `B2S_CHAT_TEMPLATE_KWARGS` (`enable_thinking: false` for Qwen 3.5) and `B2S_READ_TIMEOUT`.
 - `com.praponb.cloudflared-batch2stream` (**LaunchDaemon**, runs as root) runs the `batch2stream` tunnel with `/etc/cloudflared-batch2stream/config.yml`. That file is identical to `webapp/ubuntu/cloudflared-batch2stream.yml`. The mini's `~/.cloudflared/config.yml.m2-old` is the old, divergent MacBook config: never use it. Running `cloudflared tunnel run batch2stream` without `--config` would pick up a `config.yml` and cause 404s.
 - Logs: `~/Library/Logs/batch2stream-{model,web}.log` and `/Library/Logs/cloudflared-batch2stream.log`.
 - Speed: about 35 tok/s, so a typical conversion takes 6–15 s (Ubuntu CPU managed 2.4 tok/s).
@@ -61,7 +83,7 @@ Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/hug
    - It benchmarks the alias through the oMLX API (`benchmark_report_<alias>_omlx.md`). That run must pass the gate too.
    - It then asks before switching `B2S_MODEL_NAME` in `webapp/serving.env` and restarting the web app.
    - Update the model name in `webapp/static/index.html`, then run all 7 web examples through `/api/convert` and validate them.
-   - Rollback: set `B2S_MODEL_NAME` back and `launchctl kickstart -k gui/$(id -u)/com.praponb.batch2stream-web`.
+   - Rollback: set `B2S_MODEL_NAME` back and run `./webapp/macmini/b2s_service.sh web-restart`.
 
 **Timings on the M6** (the M2 took 6.3–7 s per iteration and ~8 min per benchmark):
 - Qwen2.5-7B training: about 2.5 s per iteration, so 800 iterations take about 35 min.
@@ -79,9 +101,8 @@ mlx-lm 0.32 prints training progress as a table (iteration, loss, tok/s, tokens)
 
 ```zsh
 ssh b2s-mini-unlock                                    # from the MacBook, if FileVault is waiting: enter the password
-ssh b2s-mini 'stat -f %Su /dev/console; launchctl list | grep batch2stream'          # praponb; model + web with PIDs
-ssh b2s-mini 'curl -s -o /dev/null -w "%{http_code}\n" 127.0.0.1:8080/health'        # 200
-ssh b2s-mini "curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health"   # {"model":"ok",...}
+ssh b2s-mini '~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx/webapp/macmini/b2s_service.sh status'   # both running, flag absent, 200, model ok
+ssh b2s-mini 'cd ~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx && .venv/bin/python gpu_probe_mm.py'  # ~19 TFLOPS on a healthy GPU
 ssh b2s-mini '/opt/homebrew/bin/cloudflared tunnel info batch2stream'                 # exactly one connector, darwin_arm64
 curl -s -o /dev/null -w '%{http_code}\n' https://batch2stream.praponb.com/           # 302 (Access login)
 ```
@@ -94,4 +115,6 @@ curl -s -o /dev/null -w '%{http_code}\n' https://batch2stream.praponb.com/      
 - Flink `WATERMARK FOR` is only valid inside `CREATE TABLE`. That was the core bug in the v1/v2 data.
 - Existing code comments are in Thai; match that style when editing the generator and scripts.
 - Qwen 3.5: serve and benchmark with thinking off (`--no-thinking`, `B2S_CHAT_TEMPLATE_KWARGS`). The template then emits an empty `<think>\n\n</think>\n\n`, which mlx-lm training also renders, so `data_v7` needs no change. oMLX treats `Qwen3.5-9B-MLX-4bit` as a VLM. Its LoRA loader handles that (`language_model`), but check the first deploy.
+- **Start long jobs at normal priority:** `ssh b2s-mini 'cd … && zsh -o no_bg_nice -c "nohup ./webapp/macmini/train_all.sh > train_all.log 2>&1 &"'`. zsh's `BG_NICE` otherwise runs `&` jobs at nice 5, and only root can raise the priority back. Add `caffeinate -dimsu -w <pid>`.
+- **GPU slowdown (2026-11-30, cause unknown):** training started at about 170 tok/s, fell to about 30 within 10 min and stayed there after a restart. Serving dropped from 35 to 5.4 tok/s, and a 4096³ fp16 matmul (`gpu_probe_mm.py`) gave 2.4 TFLOPS. No other process was using the GPU, and the driver's `Device Utilization %` reads 0 even under load, so don't trust it. Measure with the matmul probe before and during long jobs.
 - If you ever serve from GGUF again (Ubuntu fallback): quantize to **Q8_0**, not Q4/Q6. With v6, Q4_K_M (18/20) and Q6_K both dropped HO6's explicit "within 30 minutes" bound. The old GGUF and Ollama procedure is in git history (`CLAUDE.md` before 2026-11-30).

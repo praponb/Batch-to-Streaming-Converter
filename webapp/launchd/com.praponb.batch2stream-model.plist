@@ -4,14 +4,31 @@
 	<dict>
 		<key>Label</key>
 		<string>com.praponb.batch2stream-model</string>
+		<key>UserName</key>
+		<string>praponb</string>
+		<key>GroupName</key>
+		<string>staff</string>
 		<key>ProgramArguments</key>
 		<array>
 			<string>/Users/praponb/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx/webapp/run_model.sh</string>
 		</array>
-		<key>RunAtLoad</key>
-		<true/>
+		<key>EnvironmentVariables</key>
+		<dict>
+			<key>HOME</key>
+			<string>/Users/praponb</string>
+			<key>PATH</key>
+			<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		</dict>
 		<key>KeepAlive</key>
-		<true/>
+		<dict>
+			<key>PathState</key>
+			<dict>
+				<key>/Users/praponb/.b2s/model-off</key>
+				<false/>
+			</dict>
+		</dict>
+		<key>ProcessType</key>
+		<string>Interactive</string>
 		<key>ThrottleInterval</key>
 		<integer>10</integer>
 		<key>StandardOutPath</key>

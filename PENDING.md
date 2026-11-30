@@ -2,10 +2,17 @@
 
 Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini with oMLX** (cutover at 08:34 Bangkok). Phase 4 training is running. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
 
-## Training on the Mac mini (Phase 4, running since 2026-11-30 08:43)
+## ⚠️ GPU slowdown on the Mac mini (found 2026-11-30 09:20)
+0. [x] **Fixed by the 09:39 reboot:** matmul back to 19.3 TFLOPS and serving at 35 tok/s. Cause unknown (a GPU state since the 07:58 reboot, or heat). Before long jobs, run `gpu_probe_mm.py` (about 19 TFLOPS is healthy). Original finding: the GPU ran several times slower than it should (matmul 2.4 TFLOPS; serving 5.4 tok/s, down from 35; training down from about 170 to 30 tok/s). Phase 4 was stopped at 09:23 and the site is back on v6. A probe logs GPU speed every 5 min to `~/b2s-gpu-probe.log` on the mini. Next: check the mini's ventilation and temperature, reboot (needs the FileVault unlock), re-run `gpu_probe_mm.py`, then restart Phase 4 with `zsh -o no_bg_nice`.
+
+## Training on the Mac mini (Phase 4, stopped 2026-11-30 09:23 because of the GPU slowdown)
 1. [ ] `webapp/macmini/train_all.sh` (site offline for the run): v6 reproduction (`adapters_7b_v6_m6`), v7 (`adapters_7b_v7`, fix for HO9), and the Qwen3.5-9B candidate (`adapters_q35_9b_v7`), each benchmarked with its iteration-600 checkpoint.
 2. [ ] Apply the deploy gate to the summaries. If a candidate passes the gate in-process and again through oMLX, deploy it with `webapp/macmini/deploy_model.sh` (the user pre-approved this on 2026-11-30). If both pass, take the higher score; on a tie, v7.
 3. [ ] Record the M6 timings for Qwen3.5-9B in `CLAUDE.md`.
+
+## Boot without login (done 2026-11-30 09:52)
+- [x] batch2stream runs as LaunchDaemons (`install_daemons.sh`, `b2s_service.sh`), because the SSH unlock doesn't log in.
+- [x] Reboot test with only `ssh b2s-mini-unlock` passed (reboot 09:55, unlock about 10:04): with no login (`/dev/console` = root), all services and the tunnel came back by themselves, and the GPU read 19.3 TFLOPS.
 
 ## Phase 5 clean-up
 4. [ ] **About 2026-12-07:** remove the Ubuntu fallback (`ollama rm batch2stream:v6-q8`, delete `~/batch2stream/`, about 25 GB). Afterwards, `webapp/ubuntu/` only needs `cloudflared-batch2stream.yml` (the shared tunnel config).

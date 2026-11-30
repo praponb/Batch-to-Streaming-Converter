@@ -10,6 +10,8 @@ The Mac mini becomes the serving **and** training host. It serves with **oMLX**:
 | `setup.sh` | Mac mini | Phase 1: Homebrew packages, `.venv`, `.venv-validate`, `.venv-omlx` (oMLX wheel pinned by sha256, native kernels and flags checked), v6 adapter from the release, both base models, the `b2s-v6` alias, LaunchAgents (not loaded), `pmset`. Safe to re-run. FileVault stays on: after a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. |
 | `cutover.sh` | Mac mini | Phase 3: starts oMLX and the web app, adds the Mac mini connector, then asks before it disables batch2stream on Ubuntu. Rollback is at the top of the file. |
 | `com.praponb.cloudflared-batch2stream.plist` | Mac mini | LaunchDaemon for the tunnel connector. It reads `/etc/cloudflared-batch2stream/config.yml`, which `cutover.sh` installs from `webapp/ubuntu/cloudflared-batch2stream.yml`, so both hosts run the identical config. |
+| `install_daemons.sh` | Mac mini (sudo) | Installs `com.praponb.batch2stream-{model,web}` as LaunchDaemons that run as `praponb`, so they start when FileVault is unlocked with no login. Moves the old LaunchAgents to `~/Library/LaunchAgents.disabled/` and tests the no-sudo stop/start. |
+| `b2s_service.sh` | Mac mini | No-sudo control: `status`, `model-stop` / `model-start` (the `~/.b2s/model-off` flag), `model-restart`, `web-restart`. Used by the training and deploy scripts. |
 | `omlx_settings.py` | Mac mini | Registers the models oMLX serves: `models/<base>-<alias>` (symlink to the base model in the HF cache) plus its entry in `~/.omlx/model_settings.json` (alias, adapter, pinned, thinking). `add`, `remove`, `list`. Run it while oMLX is stopped. |
 | `deploy_model.sh` | Mac mini | Deploys an adapter that passed the gate: registers its alias and restarts oMLX (~1 min offline), benchmarks it through the oMLX API, then asks before switching `B2S_MODEL_NAME` in `webapp/serving.env`. |
 | `train_v6_v7.sh` | Mac mini | Phase 4a: retrains v6 as `adapters_7b_v6_m6` and stops if it fails a case that v6 passed on the M2; then trains v7 from `data_v7`, benchmarks it and its iteration-600 checkpoint, and prints a summary. Deploys nothing. Run with `nohup`; `UNLOAD_MODEL=1` takes the model agent down during training and always reloads it. |
@@ -21,5 +23,5 @@ Related files outside this folder: `webapp/run_model.sh` (starts oMLX on 127.0.0
 
 ## Decisions (2026-11-30)
 
-- **FileVault:** stays on. After a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. That logs `praponb` in, so the LaunchAgents start (reboot test passed).
+- **FileVault:** stays on. After a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. That doesn't log `praponb` in, so batch2stream runs as LaunchDaemons (`install_daemons.sh`).
 - **`line-bot.praponb.com`:** retired, and its DNS record deleted. The MacBook's old tunnel daemon (`/Library/LaunchDaemons/com.cloudflare.cloudflared.plist`) must stay unloaded: its `~/.cloudflared/config.yml` uses the batch2stream tunnel with a **different** config.

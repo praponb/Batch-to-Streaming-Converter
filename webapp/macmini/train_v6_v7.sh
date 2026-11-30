@@ -12,7 +12,6 @@
 # รันซ้ำได้: ข้ามขั้นที่มีผลแล้ว (ลบ report หรือ adapter ของขั้นนั้นถ้าต้องการรันใหม่)
 set -uo pipefail
 REPO=/Users/praponb/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx
-MODEL_PLIST=$HOME/Library/LaunchAgents/com.praponb.batch2stream-model.plist
 cd $REPO || exit 1
 export HF_HUB_OFFLINE=1
 
@@ -38,11 +37,11 @@ bench() {
 }
 
 if [[ ${UNLOAD_MODEL:-0} == 1 ]]; then
-  # bootout/bootstrap ของ gui domain ใช้ได้แม้รันผ่าน ssh; load กลับเสมอตอนจบ แม้สคริปต์ล้มเหลว
-  launchctl bootout gui/$(id -u) $MODEL_PLIST 2>/dev/null
-  trap 'launchctl bootstrap gui/$(id -u) $MODEL_PLIST && echo "model agent loaded again $(date +%H:%M)" \
-    || echo "WARNING: model agent did not load, the site is still offline. Run: launchctl bootstrap gui/$(id -u) $MODEL_PLIST"' EXIT
-  echo "model agent unloaded: the site is offline until this script ends"
+  # หยุด oMLX ผ่าน flag (ไม่ต้อง sudo) และ start กลับเสมอตอนจบ แม้สคริปต์ล้มเหลว
+  ./webapp/macmini/b2s_service.sh model-stop || exit 1
+  trap './webapp/macmini/b2s_service.sh model-start && echo "model back $(date +%H:%M)" \
+    || echo "WARNING: the model did not come back, the site is still offline. Run: ./webapp/macmini/b2s_service.sh model-start"' EXIT
+  echo "the site is offline until this script ends"
 fi
 
 # 1) v6 ซ้ำบน mini — ห้ามเขียนทับ adapters_7b_v6 (ตัวที่เสิร์ฟอยู่)

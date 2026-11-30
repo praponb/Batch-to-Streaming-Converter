@@ -11,10 +11,9 @@
 #   2. benchmark ผ่าน oMLX API (ตัวที่เสิร์ฟจริง) ~10 นาที — ระหว่างนี้เว็บยังใช้ alias เดิม
 #   3. ถามก่อนสลับเว็บไป alias ใหม่ (แก้ webapp/serving.env + restart web ~2 วินาที)
 # ย้อนกลับ: แก้ B2S_MODEL_NAME ใน webapp/serving.env กลับเป็น alias เดิม แล้ว
-#   launchctl kickstart -k gui/$(id -u)/com.praponb.batch2stream-web
+#   ./webapp/macmini/b2s_service.sh web-restart
 set -euo pipefail
 REPO=/Users/praponb/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx
-MODEL_PLIST=$HOME/Library/LaunchAgents/com.praponb.batch2stream-model.plist
 cd $REPO
 
 (( $# >= 3 )) || { sed -n '4,7p' $0; exit 1; }
@@ -29,16 +28,12 @@ read -q "?Restart oMLX to add $ALIAS? The site is offline for about a minute. [y
 echo
 
 # 1) ลงทะเบียน (pin ไว้ด้วย จะได้โหลดตั้งแต่ start และไม่ถูก unload)
-launchctl bootout gui/$(id -u) $MODEL_PLIST 2>/dev/null || true
-trap 'launchctl bootstrap gui/$(id -u) $MODEL_PLIST 2>/dev/null || true' EXIT   # load กลับเสมอ แม้สคริปต์ล้มเหลว
+./webapp/macmini/b2s_service.sh model-stop
+trap './webapp/macmini/b2s_service.sh model-start' EXIT   # start กลับเสมอ แม้สคริปต์ล้มเหลว
 .venv/bin/python webapp/macmini/omlx_settings.py add --base $BASE --adapter $ADAPTER --alias $ALIAS --pin $THINK
-launchctl bootstrap gui/$(id -u) $MODEL_PLIST
 trap - EXIT
 echo "waiting for oMLX to preload the pinned models..."
-for _ in {1..150}; do
-  curl -sf 127.0.0.1:8080/health > /dev/null && break
-  sleep 2
-done
+./webapp/macmini/b2s_service.sh model-start
 curl -sf 127.0.0.1:8080/v1/models | grep -q "\"$ALIAS\"" \
   || { echo "oMLX does not list $ALIAS; see ~/Library/Logs/batch2stream-model.log"; exit 1; }
 echo "oMLX is up with $ALIAS; the site serves $LIVE again"
@@ -54,10 +49,7 @@ echo "Compare with the in-process report of the same adapter: the scores should 
 read -q "?Switch the site from $LIVE to $ALIAS? [y/N] " || { echo; echo "Not switched. The site still serves $LIVE."; exit 0; }
 echo
 sed -i '' "s/^B2S_MODEL_NAME=.*/B2S_MODEL_NAME=$ALIAS/" webapp/serving.env
-launchctl kickstart -k gui/$(id -u)/com.praponb.batch2stream-web
-sleep 3
-curl -sf -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health | grep '"model":"ok"' \
-  || echo "WARNING: web health is not ok; roll back (see the top of this script)"
+./webapp/macmini/b2s_service.sh web-restart || echo "WARNING: web health is not ok; roll back (see the top of this script)"
 cat <<EOF
 Switched to $ALIAS. Next:
   - run the 7 web examples and validate them (validate_streaming.py)
