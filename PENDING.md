@@ -37,6 +37,7 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 - oMLX: `b2s-v6` alias removed; `b2s-q38-r3` (live) and `b2s-v7` (rollback) stay pinned.
 - Ubuntu: `batch2stream:v6-q8` and `~/batch2stream/` (23 GB) deleted; the sudo part is item 4.
 - Project folders: the 12 retired adapter folders moved to `~/b2s-archive/adapters/`; `data_v3`–`data_v6` removed from the repo (in git history); empty checkpoint folders in `ckpt_eval/` removed (reports kept). Added `after-reboot.md`.
+- Benchmark reports: only the live (r3) and rollback (v7) reports are kept, in-process and oMLX; the other 27 files are in git history (`git checkout 77ebf69 -- <file>`).
 - GitHub: release `v6` deleted (the `v6` tag stays); `webapp/macmini/m2-versions/`, `webapp/macmini/prepare_transfer.sh` and all of `webapp/ubuntu/` except `cloudflared-batch2stream.yml` removed from the repo; smoke logs ignored.
 
 ## Done on 2026-11-30 (migration day)
