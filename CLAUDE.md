@@ -45,7 +45,7 @@ The project was removed from the MacBook on 2026-11-30 (decision D5 changed from
 
 `sudo` needs the user's password on every machine. Bundle sudo steps into one script per machine; the user runs it in their own Terminal, and Claude verifies over SSH.
 
-Over SSH, the mini's login keychain is locked and `PATH` lacks `/opt/homebrew/bin`. Scripts set `PATH` themselves. `gh` keeps its token in `~/.config/gh/hosts.yml`.
+Over SSH, the mini's login keychain is locked and `PATH` lacks `/opt/homebrew/bin`. Scripts set `PATH` themselves. `gh` keeps its token in the login keychain (since 2026-12-01), so after a reboot unlock the keychain before `gh` or `git push`.
 
 ## Environments (on the mini)
 

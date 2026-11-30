@@ -10,7 +10,7 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 2. [x] v7 passed the gate in-process and through oMLX (20/20), went live at 16:09, and the 7 web examples are 7/7 valid. Release `v7` published.
 2b. [x] Three Qwen3.8-9B tuning rounds (16:35–22:24, `train_q38_round.sh`): r1 15/20, r2 19/20, **r3 20/20** (in-process and through oMLX), 7/7 web examples; live as `b2s-q38-r3` at 22:31. `b2s-v6` unpinned. Release `q38-r3` published.
 3. [x] M6 timings recorded in `CLAUDE.md`.
-3a. [ ] **About 2026-12-07:** if r3 has had no problems, decide whether to keep `b2s-v7` pinned (rollback) or unpin it. Keep **at most two pinned models**: the oMLX prefill ceiling is 14 GB, and three pinned (13.55 GB) made it reject every prompt. (`b2s-v6` was removed on 2026-12-01.)
+3a. [x] **Decided 2026-12-01:** keep `b2s-v7` pinned as the instant rollback next to the live `b2s-q38-r3` (about 9 GB together, within the guard). Unpin it only if memory gets tight for the other sites. Keep **at most two pinned models**: the oMLX prefill ceiling is 14 GB, and three pinned (13.55 GB) made it reject every prompt. (`b2s-v6` was removed on 2026-12-01.)
 3b. [x] Disk clean-up (2026-12-01): see "Done on 2026-12-01" below. `mlx-community/Qwen3.5-9B-MLX-4bit` stays: it shares its files with `Qwen3.5-9B-4bit`, which another project uses, so removing it frees nothing. **Keep `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit`: it is the live base model.**
 
 ## Boot without login (done 2026-11-30 09:52)
@@ -20,10 +20,10 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 ## Phase 5 clean-up
 4. [x] **Done 2026-12-01 (user ran it, verified over SSH):** `sudo bash ~/remove_b2s_fallback.sh` removed the two disabled units (`batch2stream-web`, `cloudflared-batch2stream`) and `/etc/cloudflared-batch2stream`; it leaves `/etc/cloudflared` (inventory) alone. Already done on 2026-12-01: `ollama rm batch2stream:v6-q8`, `~/batch2stream/` deleted (23 GB), `webapp/ubuntu/` trimmed to `cloudflared-batch2stream.yml`.
 5. [x] Deleted 2026-12-01: `~/b2s-macmini-transfer` (1.9 GB) on the mini (the MacBook copy goes with the project removal on 2026-11-30). Everything in it is installed (tunnel credentials in `~/.cloudflared/` and `/etc/cloudflared-batch2stream/`, old adapters and `ckpt_eval/` in the repo, checksums checked on 2026-11-30), and the folder holds a spare copy of the tunnel credentials.
-6. [ ] Optional: rename the mini (`PraponBs-Mac-Mini-M6`), and move its `gh` token from `~/.config/gh/hosts.yml` into the keychain (`gh auth login` at the mini's screen).
+6. [x] Done 2026-12-01: the `gh` token is in the login keychain (`gh auth status` shows `(keyring)`; `hosts.yml` holds no token), and the mini is renamed from `PraponBs-Mac-Mini-M6` to `mac-mini-m6` (ComputerName "Mac mini M6"; Bonjour `mac-mini-m6.local`). SSH uses the IP, so nothing else changed.
 
 ## Develop on the Mac mini
-7. [ ] [`dev-on-macmini-plan.md`](dev-on-macmini-plan.md) (D1–D5 approved 2026-11-30): remaining steps are 2 (keychain + `claude` login in tmux) and 5 (smoke test after Phase 4).
+7. [x] [`dev-on-macmini-plan.md`](dev-on-macmini-plan.md) (D1–D5 approved 2026-11-30): all steps done by 2026-12-01. Claude Code runs logged in on the mini, and the Phase 4 work, the Qwen3.8 rounds and the deploys all ran there.
 
 ## Low priority
 12. [ ] **Before making the repo public:** replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`, `webapp/macmini/` scripts) with placeholders.

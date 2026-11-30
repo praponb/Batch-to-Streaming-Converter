@@ -20,7 +20,7 @@ The mini is also the **live server** for batch2stream, sql2pyspark and metalsql,
 | Claude Code | 2.1.332 | 2.1.332, same global `CLAUDE.md` and `settings.json` | none |
 | Claude Code login | works | **`loggedIn: false` over SSH** (login keychain locked in SSH sessions) | Step 2 |
 | Claude memory for this project | current (6 files) | **stale copies from October**, plus 3 files only on the mini (`feedback-sudo-steps`, `feedback-autonomous-long-jobs`, `user-homelab`) under the `…-batch2streaming-mlx` key | Step 3: merge |
-| git push to GitHub | works | works (`gh` credential helper; token in plain-text `hosts.yml`) | optional: move it into the keychain |
+| git push to GitHub | works | works (`gh` credential helper; token in the login keychain since 2026-12-01, so unlock the keychain after a reboot) | done |
 | SSH to Ubuntu | works | works (key) | none |
 | tmux | — | not installed | Step 1 |
 | Timezone | Bangkok | Bangkok | none |
@@ -112,7 +112,7 @@ Nothing on the MacBook is deleted for 2 weeks. To go back: on the MacBook, `cd �
 - [x] Step 1: tmux 3.8 installed on the mini (2026-11-30).
 - [x] Step 3: memory merged. The MacBook copy plus the 3 notes from the mini (updated) are synced to the mini's `…-Batch-to-Streaming-Converter/memory/`. The old `…-batch2streaming-mlx` key now holds only a pointer, and both old folders are backed up as `*.bak-20261130`.
 - [x] Step 6 (part): `CLAUDE.md` "Where to work" and the memory note `user-profile` updated.
-- [ ] Step 2: the user unlocks the keychain in tmux and checks that `claude` is logged in (`/login` if not).
-- [ ] Step 4: commit the Phase 4 reports, when the user asks.
-- [ ] Step 5: smoke test on the mini after Phase 4.
+- [x] Step 2: Claude Code runs logged in on the mini (checked 2026-12-01).
+- [x] Step 4: Phase 4 reports committed (PR #3, 2026-11-30).
+- [x] Step 5: covered by real use on 2026-11-30/12-01: training, benchmarks, deploys, the 7 web examples and git/gh from the mini.
 - [x] Step 7: MacBook clean-up. Checked on 2026-11-30: no unpushed commits, tags, stashes, hooks or LFS files; 58 ignored files (2.3 GB) identical on the mini; old logs and the subfolder-key memory archived in `~/b2s-archive-m2/` on the mini. The user deletes the MacBook copy (list in the chat on 2026-11-30).
