@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .venv-gguf/
 .venv-validate/
+.venv-omlx/
 
 # Model weights are too large for git. The live adapter (adapters_7b_v6) is published as a
 # GitHub Release asset; each adapter's training config is kept for reference.
@@ -13,6 +14,8 @@ ckpt_eval/
 batch2streaming-3b-fused/
 *.gguf
 *.safetensors
+# Symlinks to base models in the HF cache, served by oMLX (webapp/macmini/omlx_settings.py)
+models/
 
 # Third-party checkout used only for GGUF conversion (see README)
 llama.cpp/

@@ -2,6 +2,10 @@
 real Flink / Spark planners (validate_streaming.py in .venv-validate) plus per-case semantic checks.
 
   python3 benchmark.py --adapter ./adapters_7b_v3 --report benchmark_report_v3.md
+  # Qwen 3.5 base: thinking off, as in serving
+  python3 benchmark.py --model mlx-community/Qwen3.5-9B-MLX-4bit --no-thinking --adapter ./adapters_q35_9b_v7 --report r.md
+  # What oMLX actually serves (model alias from ~/.omlx/model_settings.json)
+  python3 benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report r.md
 
 Cases are split into
   - in-distribution: the web app's canonical prompt for each of the 7 patterns
@@ -13,6 +17,7 @@ import re
 import subprocess
 import tempfile
 import time
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -120,21 +125,58 @@ CASES = [
 ]
 
 
-def generate_all(model_id, adapter, max_tokens):
+THINK_BLOCK = re.compile(r"^\s*<think>.*?</think>\s*", re.S)
+
+
+def strip_think(case, text):
+    """Drop a leading <think>...</think> block (the web app strips it too) and warn: thinking should be off."""
+    stripped = THINK_BLOCK.sub("", text, count=1)
+    if stripped != text:
+        print(f"[warn] {case['id']}: output started with a <think> block; is thinking really off?", flush=True)
+    return stripped
+
+
+def messages_for(case):
+    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": case["prompt"]}]
+
+
+def generate_all(model_id, adapter, max_tokens, no_thinking):
     from mlx_lm import generate, load
     from mlx_lm.sample_utils import make_sampler
 
     model, tokenizer = load(model_id, adapter_path=adapter)
     sampler = make_sampler(temp=0.0)
+    template_kwargs = {"enable_thinking": False} if no_thinking else {}
     outputs = []
     for case in CASES:
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": case["prompt"]}]
-        prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        prompt = tokenizer.apply_chat_template(messages_for(case), tokenize=False, add_generation_prompt=True,
+                                               **template_kwargs)
         start = time.time()
         text = generate(model, tokenizer, prompt=prompt, max_tokens=max_tokens, sampler=sampler, verbose=False)
         elapsed = time.time() - start
         n_tokens = len(tokenizer.encode(text))
-        outputs.append({"output": text, "elapsed": elapsed, "tokens": n_tokens})
+        outputs.append({"output": strip_think(case, text), "elapsed": elapsed, "tokens": n_tokens})
+        print(f"[gen] {case['id']:<4} {n_tokens:4d} tok {elapsed:6.1f}s  {case['name']}", flush=True)
+    return outputs
+
+
+def generate_api(url, model, max_tokens, no_thinking):
+    """Generate through an OpenAI-compatible server (oMLX), so the score covers exactly what is served."""
+    outputs = []
+    for case in CASES:
+        payload = {"model": model, "messages": messages_for(case), "temperature": 0.0,
+                   "max_tokens": max_tokens, "stream": False}
+        if no_thinking:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        req = urllib.request.Request(f"{url.rstrip('/')}/v1/chat/completions", data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+        start = time.time()
+        with urllib.request.urlopen(req, timeout=900) as r:
+            body = json.load(r)
+        elapsed = time.time() - start
+        text = body["choices"][0]["message"].get("content") or ""
+        n_tokens = (body.get("usage") or {}).get("completion_tokens", 0)
+        outputs.append({"output": strip_think(case, text), "elapsed": elapsed, "tokens": n_tokens})
         print(f"[gen] {case['id']:<4} {n_tokens:4d} tok {elapsed:6.1f}s  {case['name']}", flush=True)
     return outputs
 
@@ -160,13 +202,12 @@ def n_checks(case):
     return len(case["expect"]) + len(case.get("reject", []))
 
 
-def write_report(path, model_id, adapter, rows):
+def write_report(path, source, rows):
     passed = sum(r["pass"] for r in rows)
     lines = [
         "# Batch-to-Streaming Model Benchmark Report\n",
         f"- **Timestamp:** `{datetime.now():%Y-%m-%d %H:%M:%S}`",
-        f"- **Base Model:** `{model_id}`",
-        f"- **LoRA Adapter:** `{adapter}`",
+        *source,
         "- **Validation:** Flink SQL planned by Apache Flink 1.20 (`EXPLAIN`), PySpark executed on local Spark (see `validate_streaming.py`)",
         f"- **Overall Score:** **{passed}/{len(rows)} ({passed / len(rows):.0%})**",
     ]
@@ -194,17 +235,34 @@ def write_report(path, model_id, adapter, rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="mlx-community/Qwen2.5-Coder-7B-Instruct-4bit")
-    ap.add_argument("--adapter", required=True)
+    ap.add_argument("--adapter", help="LoRA adapter folder (in-process generation)")
+    ap.add_argument("--api-url", help="generate through this OpenAI-compatible server instead, e.g. http://127.0.0.1:8080")
+    ap.add_argument("--api-model", help="model name or alias on --api-url")
+    ap.add_argument("--no-thinking", action="store_true", help="enable_thinking=False in the chat template (Qwen 3.5)")
     ap.add_argument("--report", required=True)
     ap.add_argument("--max-tokens", type=int, default=1024)
     ap.add_argument("--from-outputs", action="store_true", help="re-validate the saved generations instead of generating")
     args = ap.parse_args()
+    if args.api_url and not args.api_model:
+        ap.error("--api-url needs --api-model")
+    if not (args.api_url or args.adapter or args.from_outputs):
+        ap.error("give --adapter, --api-url or --from-outputs")
+
+    if args.api_url:
+        source = [f"- **Served Model:** `{args.api_model}` at `{args.api_url}` (OpenAI API)"]
+    else:
+        source = [f"- **Base Model:** `{args.model}`", f"- **LoRA Adapter:** `{args.adapter}`"]
+    if args.no_thinking:
+        source.append("- **Chat template:** `enable_thinking=False`")
 
     outputs_path = Path(args.report).with_suffix(".outputs.json")
     if args.from_outputs:
         outputs = json.loads(outputs_path.read_text())
+    elif args.api_url:
+        outputs = generate_api(args.api_url, args.api_model, args.max_tokens, args.no_thinking)
+        outputs_path.write_text(json.dumps(outputs, indent=2))
     else:
-        outputs = generate_all(args.model, args.adapter, args.max_tokens)
+        outputs = generate_all(args.model, args.adapter, args.max_tokens, args.no_thinking)
         outputs_path.write_text(json.dumps(outputs, indent=2))
     results = validate(outputs)
     rows = []
@@ -215,7 +273,7 @@ def main():
                      "pass": res["valid"] and not missing})
         print(f"[{'PASS' if rows[-1]['pass'] else 'FAIL'}] {case['id']:<4} valid={res['valid']!s:<5} "
               f"checks={n_checks(case) - len(missing)}/{n_checks(case)}  {res['error'] or ''}"[:220])
-    write_report(args.report, args.model, args.adapter, rows)
+    write_report(args.report, source, rows)
     print(f"\nScore: {sum(r['pass'] for r in rows)}/{len(rows)}  -> {args.report}")
 
 

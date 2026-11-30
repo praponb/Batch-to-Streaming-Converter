@@ -17,6 +17,8 @@ MODEL_NAME = os.environ.get("B2S_MODEL_NAME")
 MODEL_HEALTH_PATH = os.environ.get("B2S_MODEL_HEALTH_PATH", "/health")
 # CPU ช้ากว่า Apple GPU มาก (โหลดโมเดล + ประมวลผล prompt ก่อน token แรก)
 READ_TIMEOUT = float(os.environ.get("B2S_READ_TIMEOUT", "120"))
+# JSON ส่งต่อเป็น chat_template_kwargs ให้ oMLX เช่น '{"enable_thinking": false}' สำหรับ Qwen 3.5 (ดู webapp/serving.env)
+CHAT_TEMPLATE_KWARGS = json.loads(os.environ.get("B2S_CHAT_TEMPLATE_KWARGS") or "null")
 # ตั้งเป็น "0" เพื่อทดสอบบนเครื่อง (ข้ามการตรวจ header จาก Cloudflare Access)
 REQUIRE_ACCESS = os.environ.get("B2S_REQUIRE_ACCESS", "1") != "0"
 ACCESS_HEADER = "cf-access-authenticated-user-email"
@@ -67,6 +69,50 @@ def sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
 
 
+class ThinkStripper:
+    """ตัดบล็อก <think>…</think> ที่ขึ้นต้นคำตอบออก (กันไว้เผื่อ Qwen 3.5 ไม่ได้ปิด thinking) ข้อความอื่นส่งผ่านตามเดิม
+
+    tag อาจถูกแบ่งข้าม delta (เช่น "<thi" + "nk>") จึงพักข้อความไว้จนตัดสินได้
+    """
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self):
+        self.buf = ""
+        self.state = "start"  # start → (think → trim →) pass
+
+    def feed(self, text: str) -> str:
+        if self.state == "pass":
+            return text
+        self.buf += text
+        if self.state == "start":
+            head = self.buf.lstrip()
+            if head.startswith(self.OPEN):
+                self.state, self.buf = "think", head[len(self.OPEN):]
+            elif self.OPEN.startswith(head):  # ยังตัดสินไม่ได้ ("", "<", "<thi", ...)
+                return ""
+            else:
+                self.state = "pass"
+                out, self.buf = self.buf, ""
+                return out
+        if self.state == "think":
+            end = self.buf.find(self.CLOSE)
+            if end < 0:
+                self.buf = self.buf[-len(self.CLOSE):]  # เก็บท้ายไว้เผื่อ tag ปิดถูกแบ่ง
+                return ""
+            self.state, self.buf = "trim", self.buf[end + len(self.CLOSE):]
+        # trim: ข้ามช่องว่างหลัง </think>
+        out = self.buf.lstrip()
+        self.buf = ""
+        if out:
+            self.state = "pass"
+        return out
+
+    def flush(self) -> str:
+        out = self.buf if self.state == "start" else ""
+        self.buf = ""
+        return out
+
+
 async def with_keepalive(gen, interval: float = 15.0):
     # Cloudflare ตัด connection ที่เงียบเกิน ~100 วินาที (524); บน CPU การรอคิว/ประมวลผล prompt อาจนานกว่านั้น
     # จึงส่ง SSE comment เป็นระยะ (frontend ข้ามบรรทัดที่ไม่ขึ้นต้นด้วย "data: ")
@@ -111,6 +157,8 @@ async def convert(req: ConvertRequest):
     }
     if MODEL_NAME:
         payload["model"] = MODEL_NAME
+    if CHAT_TEMPLATE_KWARGS:
+        payload["chat_template_kwargs"] = CHAT_TEMPLATE_KWARGS
 
     async def events():
         if generation_lock.locked():
@@ -119,6 +167,7 @@ async def convert(req: ConvertRequest):
             start = time.monotonic()
             first_token_at = None
             tokens = 0
+            stripper = ThinkStripper()
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=READ_TIMEOUT)) as client:
                     async with client.stream("POST", f"{MODEL_URL}/v1/chat/completions", json=payload) as r:
@@ -133,6 +182,11 @@ async def convert(req: ConvertRequest):
                             if data == "[DONE]":
                                 break
                             chunk = json.loads(data)
+                            if err := chunk.get("error"):
+                                # oMLX ส่ง error กลางสตรีม (เช่น GPU memory ไม่พอ) เป็น chunk {"error": {...}} ไม่มี choices
+                                msg = err.get("message", err) if isinstance(err, dict) else err
+                                yield sse({"type": "error", "message": f"Model server error: {str(msg)[:300]}"})
+                                return
                             if chunk.get("usage"):
                                 tokens = chunk["usage"].get("completion_tokens", tokens)
                             for choice in chunk.get("choices", []):
@@ -140,7 +194,10 @@ async def convert(req: ConvertRequest):
                                 if text:
                                     if first_token_at is None:
                                         first_token_at = time.monotonic()
-                                    yield sse({"type": "delta", "text": text})
+                                    if text := stripper.feed(text):
+                                        yield sse({"type": "delta", "text": text})
+                        if text := stripper.flush():
+                            yield sse({"type": "delta", "text": text})
             except httpx.HTTPError as e:
                 yield sse({"type": "error", "message": f"Model server unavailable ({type(e).__name__})"})
                 return

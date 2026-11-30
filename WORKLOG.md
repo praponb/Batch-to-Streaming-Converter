@@ -51,11 +51,53 @@ Held-out names and phrases are deliberately kept out of the training data (list 
 - Before the cutover, all 7 web app examples went through the server's `/api/convert` (Q8_0, about 100–200 s each) and **7/7 were valid** in `validate_streaming.py`.
 - **Cut over on 2026-10-05 at 17:33 and verified.** All four server services are active, and the two new ones are enabled. `cloudflared tunnel info batch2stream` shows a single `linux_amd64` connector (cloudflared 2026.9.3). The Mac has no `cloudflared` process and no batch2stream agents. `batch2stream.praponb.com` returns 302 (Access). `inventory.praponb.com` (200) and `sql2pyspark.praponb.com` (302) are unaffected.
 
+## 2026-10-12
+
+- Planned the move to a Mac mini (see Open items) and added `webapp/macmini/`: `prepare_transfer.sh`, `setup.sh`, `cutover.sh`, a tunnel LaunchDaemon and a README with the phases.
+- Cleanup: deleted the untracked `batch2streaming-3b-fused/` (5.8 GB), `batch2streaming-3b.gguf` (3.1 GB), `__pycache__/` and `spark-warehouse/`. Removed the v1/v2 prototype files from git (`prepare_dataset.py`, `run_inference.py`, `test_ab.py`, `test_ab_pyspark.py`, `compare_3b_vs_7b.py`, `benchmark_7b_v2.py`, the root `Modelfile`, and `data/`, `data_10k/`, `data_2k_curated/`). They're still in git history at `f57d405`. Kept the old adapters and `ckpt_eval/`.
+
+## 2026-10-13
+
+- Committed `PENDING.md` (the prioritized checklist) and pushed it (`ab6665c`). No other changes. Work is paused until the Mac mini arrives (by 2026-10-25). Resume with the two decisions and Phase 1 in `PENDING.md`.
+
+## 2026-10-22
+
+- The Mac mini's arrival moved to 2026-11-01.
+- Prepared v7 data for HO9. In v6 every stream-join example selected `a.key, a.value, b.value`, so the model learned a fixed key + value + time schema; with HO9's non-key `o.order_id` it dropped `event_time` from one side. `gen_pyspark_stream_stream_join` now picks the SELECT shape at random: a non-key row ID (from the new `JOIN_ROW_IDS`), sometimes without the join key, and extra columns on either side. Each side's schema is always the key + the selected columns + the time column. The other generators and the pattern weights are unchanged.
+- `data_v7` (seed 42): 1,547 stream-join examples, 888 of them in a shape v6 never saw, and 114 matching HO9's exact shape (no time columns, key not selected). The held-out grep is clean (`batch_payments` comes from the `batch_` prefix, as in v6). A 230-case sample (170 stream joins, 150 of them in the new shapes, plus 10 from each other pattern) is 230/230 valid in `validate_streaming.py`.
+- `lora_config_7b_v7.yaml` is the v6 config with only `data` and `adapter_path` changed. Training waits for the Mac mini.
+- Added `webapp/macmini/train_v6_v7.sh`: retrains v6 as `adapters_7b_v6_m6`, stops if it fails a case v6 passed on the M2, then trains and benchmarks v7 (final and iteration 600) and prints a summary. `UNLOAD_MODEL=1` unloads the model agent during training and reloads it on any exit. Its control flow was tested on the M2 with stub training and benchmark commands; it hasn't trained for real yet.
+- Saved the M2's exact `.venv` and `.venv-validate` package versions in `webapp/macmini/m2-versions/` (mlx 0.32.3, mlx-lm 0.32.0, transformers 5.18.0, pyspark 4.2.0, apache-flink 1.20.5; all installed before v6 was trained). `setup.sh` still installs the latest mlx; these are the fallback if v6 doesn't reproduce.
+
+## 2026-11-30: migration to the Mac mini M6 (oMLX)
+
+All times are Bangkok time. Everything ran over SSH from the MacBook.
+
+- **Plan and code (commit `d0a55f1`).** Serve with oMLX 0.8.4: the 4-bit base model plus the LoRA adapter applied unmerged, managed through per-model aliases in `~/.omlx/model_settings.json`. New pieces:
+  - `omlx_settings.py`, `deploy_model.sh`, `serving.env`
+  - `benchmark.py --api-url/--api-model/--no-thinking`
+  - in `app.py`: `chat_template_kwargs` and `<think>` stripping
+  - the Qwen3.5-9B candidate (`lora_config_q35_9b_v7.yaml`, `train_q35_v7.sh`)
+- **Phase 1 (05:55–05:58), `setup.sh`.** `.venv` (mlx 0.32.5, mlx-lm 0.32.2), `.venv-validate` (pyspark 4.3.0), `.venv-omlx` (sha-pinned wheel, all native kernels), both base models, the `b2s-v6` alias, `pmset`. FileVault stays on; a new `ssh b2s-mini-unlock` alias handles the pre-boot unlock.
+- **Phase 2 (07:12–08:32).**
+  - v6 through oMLX: **19/20, only HO9**. All 20 outputs are byte-identical to the MacBook's MLX run. About 35 tok/s; the benchmark generates in about 4 min.
+  - The 7 web examples were all valid.
+  - Memory test: oMLX + training a Qwen3.5-9B + Ollama's `sql2pyspark:latest` (5.7 GB) ran **out of Metal memory**. Training died, and 5 conversions failed while oMLX recovered by itself. Without the Ollama model, everything passed. Decision: always train with the model agent unloaded.
+  - Found and fixed a web app bug: oMLX's in-stream `{"error": …}` chunk was ignored, so the page showed "done" with empty output.
+  - Reboot test: unlocking the disk over SSH logs `praponb` in, and the LaunchAgents came back within a minute.
+- **Phase 3 (08:34), `cutover.sh`.** Fixed it first so it puts Homebrew on `PATH` when run over SSH. Result: one `darwin_arm64` connector, the site returns 302, Ubuntu's batch2stream units are disabled, inventory still returns 200. A real conversion through Access took 9.6 s for 210 tokens (Ubuntu took 2–3 min).
+- **Clean-up.**
+  - Retired `line-bot.praponb.com` and deleted its DNS record.
+  - Renamed the mini's stale `~/.cloudflared/config.yml` (the old MacBook config with a line-bot route) to `config.yml.m2-old`.
+  - Deleted `llama.cpp/` and `.venv-gguf` from the MacBook.
+  - Rewrote `CLAUDE.md` and `README.md` for the Mac mini.
+- **Phase 4 (from 08:43), `train_all.sh`.** Site offline: v6 reproduction, v7, then Qwen3.5-9B. Qwen2.5-7B trains at about 2.5 s per iteration (6.5 on the M2). Results follow below when the run ends.
+
 ## Open items
 
-- **HO9** (v6 still fails): a stream-to-stream join that selects a **non-key** column with no time columns. v6 declares `event_time` in only one schema. Likely fix: vary which columns the stream-join examples select (non-key IDs, several columns per side), then retrain v7.
-- `prepare_dataset.py` (v1 data), the 3B adapter, `batch2streaming-3b-fused/`, the GGUF file and the Ollama `Modelfile` still carry the original v1 bugs.
-- Only `data_v6` can be regenerated by the current `generate_dataset_10k.py`. `data_v3`–`data_v5` are kept as files, but their exact generator versions were not saved.
-- Serving on the Ubuntu CPU is slow (~2.4 tok/s with Q8_0). Options: a smaller output budget, a faster box, or retraining until Q4 no longer loses explicit intervals (HO6).
-- The Ubuntu `ollama.service` is shared with `sql2pyspark:*`. Q8_0 and those models can't stay loaded together in 13 GB, so they swap.
-- Before making the repo public, replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`) with placeholders.
+The prioritized checklist is in `PENDING.md`.
+
+- **HO9** (v6 still fails): a stream-to-stream join that selects a **non-key** column with no time columns. v6 declares `event_time` in only one schema. Fix: `data_v7` (2026-10-22). v7 and the Qwen3.5-9B candidate are training on the Mac mini (2026-11-30).
+- The v1 adapters (`adapters_3b`, `adapters_7b`) and `adapters_7b_v2` still carry the original v1/v2 bugs. They're kept for reference only.
+- Only `data_v6` and `data_v7` can be regenerated by the current `generate_dataset_10k.py`. `data_v3`–`data_v5` are kept as files, but their exact generator versions were not saved.
+- Before making the repo public, replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`, `webapp/macmini/`) with placeholders.
