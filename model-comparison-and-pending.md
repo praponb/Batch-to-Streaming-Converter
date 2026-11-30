@@ -1,6 +1,6 @@
 # Model comparison and pending items
 
-Status as of 2026-12-01 00:40 Bangkok. Only item 12 is still open. The live model is the Qwen3.8-9B distill with the round 3 adapter (`b2s-q38-r3`, 20/20), live since 22:31. v7 (`b2s-v7`, Qwen2.5-Coder-7B, 20/20) is pinned for rollback.
+Status as of 2026-12-01 01:10 Bangkok. Items 12 and 14 (both low priority) are still open. The live model is the Qwen3.8-9B distill with the round 3 adapter (`b2s-q38-r3`, 20/20), live since 22:31. v7 (`b2s-v7`, Qwen2.5-Coder-7B, 20/20) is pinned for rollback.
 
 ## Model comparison
 
@@ -16,6 +16,7 @@ The open items from [`PENDING.md`](PENDING.md), with their numbers there. `PENDI
 
 ### Low priority
 - [ ] **12. Before making the repo public:** replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`, `webapp/macmini/` scripts) with placeholders.
+- [ ] **14. Optional, no deadline:** decide whether to delete `~/b2s-archive/adapters/` on the mini (910 MB): the retired adapters, including the only copy of the v6 weights. Kept for now.
 
 ## After a reboot
 
