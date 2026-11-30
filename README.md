@@ -61,22 +61,10 @@ batch2streaming-mlx/
 ├── lora_config_q38_9b_r1..r3.yaml  # Qwen3.8-9B tuning rounds (r1: 32 layers; r2: lr 5e-5; r3: r2 + dropout 0.05, live)
 ├── validate_streaming.py         # Runs generated code through real Flink 1.20 / Spark planners (.venv-validate)
 ├── benchmark.py                  # Validated benchmark: in-distribution + held-out prompts
-├── benchmark_report.md           # Legacy keyword-only report for v2 (6/6, but none of the code runs)
-├── benchmark_report_v3.md        # Validated benchmark report for v3 (15/18)
-├── benchmark_report_v4.md        # Validated benchmark report for v4 (15/18)
-├── benchmark_report_v5.md        # Validated benchmark report for v5 (17/20)
-├── benchmark_report_v6.md        # Validated benchmark report for v6 (19/20)
-├── benchmark_report_v6_omlx.md   # v6 served by oMLX on the Mac mini (19/20, outputs identical to v6)
-├── benchmark_report_v6_m6.md     # v6 retrained on the Mac mini M6 as a reproduction check (19/20)
-├── benchmark_report_v7.md        # Validated benchmark report for v7 (20/20)
-├── benchmark_report_b2s-v7_omlx.md  # v7 served by oMLX on the Mac mini (20/20)
-├── benchmark_report_q35_9b_v7.md # Qwen3.5-9B on data_v7 (19/20: HO9, not deployed)
-├── benchmark_report_q38_9b_v7.md # Community Qwen3.8-9B distill on data_v7 (18/20: HO4, HO9, not deployed)
-├── benchmark_report_q38_9b_r1..r3.md  # Qwen3.8-9B tuning rounds: r1 15/20, r2 19/20, r3 20/20
-├── benchmark_report_q38_9b_r3_omlx.md  # r3 served by oMLX on the Mac mini, the live build (20/20)
-├── benchmark_report_v6_ubuntu_q8.md  # v6 as GGUF Q8_0 on Ollama (Ubuntu CPU), served 2026-10-05 to 2026-11-30 (19/20)
-├── benchmark_report_v6_ubuntu_q4.md  # v6 as GGUF Q4_K_M (18/20: HO6 regression, not deployed)
-├── benchmark_report_v2_validated.md  # Same validated benchmark for v2 (0/15)
+├── benchmark_report_q38_9b_r3.md     # Live model (Qwen3.8-9B r3), in-process (20/20)
+├── benchmark_report_q38_9b_r3_omlx.md  # Live model served by oMLX on the Mac mini (20/20)
+├── benchmark_report_v7.md            # Rollback model (v7), in-process (20/20)
+├── benchmark_report_b2s-v7_omlx.md    # Rollback model served by oMLX (20/20); older reports are in git history
 ├── webapp/                       # Web UI + API for batch2stream.praponb.com
 │   ├── macmini/                  # Mac mini: setup, cutover, oMLX model registry, deploy and training scripts
 │   ├── launchd/                  # LaunchAgents for oMLX (model) and the web app
@@ -168,7 +156,7 @@ On a MacBook Air M2 (16GB) this runs at about 55 tok/s, roughly 6.5 s per iterat
 Generate code for 20 prompts (7 in-distribution, 13 held-out with unseen tables, intervals and phrasing), run each answer through real Flink / Spark planners, and apply per-case semantic checks (required and forbidden patterns):
 
 ```bash
-python3 benchmark.py --adapter ./adapters_7b_v3 --report benchmark_report_v3.md
+python3 benchmark.py --adapter ./adapters_7b_v7 --report benchmark_report_v7.md
 ```
 
 | Adapter | In-distribution | Held-out | Total | Failures |
@@ -187,7 +175,7 @@ python3 benchmark.py --adapter ./adapters_7b_v3 --report benchmark_report_v3.md
 
 v2's Flink answers fail to parse (`WATERMARK` inside `CREATE VIEW`), and its PySpark answers reference columns that Kafka never provides. v3 turns stream-to-stream prompts without time columns into stream-to-static joins or invents time columns. v4 fixes most of those but corrupts an unfamiliar column name. v5 fixes both, and v6 also follows requirements written in informal wording. v7 (served by the web app since 2026-11-30) is trained on `data_v7`, which varies the stream-join SELECT, and fixes HO9. On the same data, the larger Qwen3.5-9B and the community Qwen3.8-9B distill (`empero-ai/Qwen3.8-9B-Distill`) did not beat it with the 7B's settings. Three tuning rounds on the Qwen3.8-9B distill (one change each) reached 20/20 with a halved learning rate plus LoRA dropout 0.05; that model (r3) is served since 2026-11-30 22:31. Held-out names and phrases (such as `kwh`, `meter_id`, `customer_profiles`, "consumed from Kafka") are kept out of the training data so these cases stay unseen.
 
-`benchmark_report.md` is the older keyword-only report for v2. It shows 6/6 because it only checked that keywords appeared, while none of that code actually runs.
+Only the reports for the live model and the rollback are kept in the repo. The others (v2–v6, the 9B candidates, rounds 1–2, the Ubuntu GGUF runs and the old keyword-only `benchmark_report.md`) were removed on 2026-12-01 and stay in git history: `git checkout 77ebf69 -- benchmark_report_v6.md`.
 
 ## Deployment & Serving
 
