@@ -144,8 +144,9 @@ curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health
 
 ## Phase 3: cutover (~15 min, no downtime)
 
-- [ ] `./webapp/macmini/cutover.sh`. It starts the services, waits up to 5 min for health, adds the mini's tunnel connector, then **asks** before it disables batch2stream on Ubuntu. It never touches Ubuntu's `ollama` or `cloudflared.service` (inventory-tunnel).
-- [ ] Check: `cloudflared tunnel info batch2stream` shows exactly one `darwin_arm64` connector, the site returns 302, a real conversion works through Access, and `inventory.praponb.com` still returns 200.
+- [x] `./webapp/macmini/cutover.sh`. It starts the services, waits up to 5 min for health, adds the mini's tunnel connector, then **asks** before it disables batch2stream on Ubuntu. It never touches Ubuntu's `ollama` or `cloudflared.service` (inventory-tunnel).
+- **Done 2026-11-30 08:34 Bangkok.** One `darwin_arm64` connector (4 edge connections, no errors), the site returns 302 to Access, Ubuntu's `batch2stream-web` and `cloudflared-batch2stream` are inactive and disabled, Ubuntu's `ollama` and `cloudflared` are still active, and inventory returns 200. The mini's unused `~/.cloudflared/config.yml` (the old divergent MacBook config) was renamed to `config.yml.m2-old`.
+- [x] Check: `cloudflared tunnel info batch2stream` shows exactly one `darwin_arm64` connector, the site returns 302, a real conversion works through Access, and `inventory.praponb.com` still returns 200.
 
 ## Phase 4: training on the mini (after cutover)
 
