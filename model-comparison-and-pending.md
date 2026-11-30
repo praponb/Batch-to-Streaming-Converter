@@ -16,3 +16,7 @@ The open items from [`PENDING.md`](PENDING.md), with their numbers there. `PENDI
 
 ### Low priority
 - [ ] **12. Before making the repo public:** replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`, `webapp/macmini/` scripts) with placeholders.
+
+## After a reboot
+
+The commands to run after the Mac mini restarts are in [`after-reboot.md`](after-reboot.md).
