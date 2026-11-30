@@ -52,9 +52,7 @@ batch2streaming-mlx/
 ├── adapters_q38_9b_r3/           # Qwen3.8-9B distill LoRA on data_v7, tuning round 3 — live since 2026-11-30 22:31 (oMLX alias b2s-q38-r3)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v7/)
 ├── lora_config_7b_v7.yaml        # Training config for adapters_7b_v7 (Qwen2.5-Coder-7B on data_v7)
-├── lora_config_q35_9b_v7.yaml    # Training config for adapters_q35_9b_v7 (Qwen3.5-9B on data_v7)
-├── lora_config_q38_9b_v7.yaml    # Training config for adapters_q38_9b_v7 (community Qwen3.8-9B distill on data_v7)
-├── lora_config_q38_9b_r1..r3.yaml  # Qwen3.8-9B tuning rounds (r1: 32 layers; r2: lr 5e-5; r3: r2 + dropout 0.05, live)
+├── lora_config_q38_9b_r3.yaml    # Training config for the live adapter (Qwen3.8-9B distill, round 3: lr 5e-5 + dropout 0.05); the retired 9B configs are in git history
 ├── validate_streaming.py         # Runs generated code through real Flink 1.20 / Spark planners (.venv-validate)
 ├── benchmark.py                  # Validated benchmark: in-distribution + held-out prompts
 ├── benchmark_report_q38_9b_r3.md     # Live model (Qwen3.8-9B r3), in-process (20/20)
