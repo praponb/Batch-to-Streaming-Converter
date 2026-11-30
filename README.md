@@ -47,21 +47,10 @@ This repository fine-tunes **Qwen 2.5 Coder** (3B / 7B 4-bit) using QLoRA on App
 
 ```text
 batch2streaming-mlx/
-├── data_v3/                      # v3 dataset: 9,000 train / 500 valid / 500 test, validated syntax
-├── data_v4/                      # v4 dataset: v3 + prompts without time columns, dimension-like stream names
-├── data_v5/                      # v5 dataset: v4 + varied/unusual column names, more joins without time columns
-├── data_v6/                      # v6 dataset: v5 + many more prompt phrasings and layouts
-├── adapters_3b/                  # v1 LoRA adapters for Qwen2.5-Coder-3B (prototype data, has the v1 bugs)
-├── adapters_7b/                  # v1 LoRA adapters for Qwen2.5-Coder-7B-Instruct-4bit (prototype data, has the v1 bugs)
-├── adapters_7b_v2/               # v2 LoRA adapters for Qwen2.5-Coder-7B-Instruct-4bit (data_2k_curated, has the v2 bugs)
-├── adapters_7b_v3/               # LoRA adapters for Qwen2.5-Coder-7B-Instruct-4bit (trained on data_v3/)
-├── adapters_7b_v4/               # Experimental: v3 continued on data_v4 (fixes HO7, but regresses on some column names)
-├── adapters_7b_v5/               # LoRA adapters trained from scratch on data_v5/
-├── data_v7/                      # v7 dataset: v6 + varied stream-join SELECT shapes (fix for HO9)
-├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — live until 2026-11-30 (no longer served)
+├── data_v7/                      # Current dataset (v7): varied stream-join SELECT shapes (fix for HO9); data_v3–data_v6 are in git history
 ├── adapters_7b_v7/               # LoRA adapters trained from scratch on data_v7/ — live 2026-11-30 16:09–22:31 (oMLX alias b2s-v7, kept for rollback)
 ├── adapters_q38_9b_r3/           # Qwen3.8-9B distill LoRA on data_v7, tuning round 3 — live since 2026-11-30 22:31 (oMLX alias b2s-q38-r3)
-├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v6/)
+├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v7/)
 ├── lora_config_7b_v3.yaml        # Training config for adapters_7b_v3
 ├── lora_config_7b_v4.yaml        # Training config for adapters_7b_v4 (resumes from v3)
 ├── lora_config_7b_v5.yaml        # Training config for adapters_7b_v5
@@ -94,12 +83,14 @@ batch2streaming-mlx/
 │   └── ubuntu/                   # Only the shared tunnel config (the Ubuntu deployment was removed on 2026-12-01; it is in git history)
 ├── macmini-m6-migration.md       # Mac mini migration plan and results
 ├── PENDING.md                    # Checklist of open items
+├── after-reboot.md               # Steps after the Mac mini reboots: FileVault and keychain unlock, health checks
+├── model-comparison-and-pending.md  # Link to the model comparison doc + the open PENDING items
 ├── CLAUDE.md                     # Operating guide: environments, retraining workflow, deployment, gotchas
 ├── WORKLOG.md                    # History of changes, results per model version, open items
 └── README.md
 ```
 
-Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3); the previous v7 adapter (the rollback) is on the [`v7`](../../releases/tag/v7) release. Training checkpoints other than each folder's final `adapters.safetensors` were deleted on 2026-12-01.
+Only the live and rollback adapter folders are in the repo; the retired ones (v1–v6, `v6_m6` and the losing 9B candidates) were moved out on 2026-12-01 (their `adapter_config.json` files are in git history, and each `lora_config_*.yaml` keeps its settings). Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3); the previous v7 adapter (the rollback) is on the [`v7`](../../releases/tag/v7) release. Training checkpoints other than each folder's final `adapters.safetensors` were deleted on 2026-12-01.
 
 The v1/v2 prototype files (the `data/`, `data_10k/` and `data_2k_curated/` datasets, `prepare_dataset.py`, the A/B and keyword test scripts, `run_inference.py`, the root `Modelfile` and the fused 3B / GGUF export) were removed on 2026-10-12 because they carried the bugs fixed in v3. They are still in git history (commit `f57d405`).
 
@@ -130,7 +121,7 @@ The previous Qwen2.5-Coder-7B adapter (v7, 20/20) is on the `v7` release (`adapt
 
 ### 3. Generate Training Datasets
 
-Generate the multi-pattern dataset (creates `./data_v6` with `train.jsonl`, `valid.jsonl` and `test.jsonl`; seeded, so it is reproducible). `data_v3`–`data_v5` were produced by earlier versions of this script:
+Generate the multi-pattern dataset (creates `./data_v7` with `train.jsonl`, `valid.jsonl` and `test.jsonl`; seeded, so it is reproducible). `data_v3`–`data_v6` came from earlier versions of this script; they were removed from the working tree on 2026-12-01 and can be restored from git history, e.g. `git checkout 427ec1a -- data_v6`:
 
 ```bash
 python3 generate_dataset_10k.py
@@ -149,12 +140,12 @@ VIRTUAL_ENV=.venv-validate uv pip install --no-build-isolation-package apache-be
 
 ## Training (QLoRA via MLX)
 
-### 7B Model v6 (Recommended for 16GB RAM)
+### 7B Model v7
 
-Train `Qwen2.5-Coder-7B-Instruct-4bit` from scratch on `data_v6` (LoRA rank 16 on 16 layers, prompt masking, cosine LR schedule, gradient checkpointing, 800 iterations):
+Train `Qwen2.5-Coder-7B-Instruct-4bit` from scratch on `data_v7` (LoRA rank 16 on 16 layers, prompt masking, cosine LR schedule, gradient checkpointing, 800 iterations). The live Qwen3.8-9B model uses `lora_config_q38_9b_r3.yaml` (see `CLAUDE.md` for its base model):
 
 ```bash
-mlx_lm.lora --config lora_config_7b_v6.yaml
+mlx_lm.lora --config lora_config_7b_v7.yaml
 ```
 
 On a MacBook Air M2 (16GB) this runs at about 55 tok/s, roughly 6.5 s per iteration (about 1 hour 25 minutes). Stop the web app's model server first, since both won't fit in memory.
@@ -163,11 +154,12 @@ On a MacBook Air M2 (16GB) this runs at about 55 tok/s, roughly 6.5 s per iterat
 
 - `lora_config_7b_v3.yaml` trains on `data_v3` (the published `adapters_7b_v3` is the iteration 800 checkpoint of a 1,000-iteration run that was stopped at iteration 980).
 - `lora_config_7b_v4.yaml` continues v3 for 400 iterations on `data_v4`. It fixed the stream-join failures but started writing `kafka` in place of unfamiliar column names, which is why v5 adds varied column names and retrains from scratch.
-- `lora_config_7b_v5.yaml` trains from scratch on `data_v5`. v6 uses the same settings on `data_v6`, which adds many more prompt phrasings and layouts.
+- `lora_config_7b_v5.yaml` trains from scratch on `data_v5`. v6 (`lora_config_7b_v6.yaml`) uses the same settings on `data_v6`, which adds many more prompt phrasings and layouts.
+- These configs need their dataset restored from git history first (see "Generate Training Datasets").
 
 ### 7B v2 and 3B (Prototypes)
 
-`adapters_7b_v2` (8 layers, 600 iterations on `data_2k_curated`) and `adapters_3b` (`Qwen/Qwen2.5-Coder-3B-Instruct`, 300 iterations on the prototype `data/`) were early prototypes. Their datasets have since been removed (see [Project Structure](#project-structure)), and each adapter's `adapter_config.json` records its training settings.
+`adapters_7b_v2` (8 layers, 600 iterations on `data_2k_curated`) and `adapters_3b` (`Qwen/Qwen2.5-Coder-3B-Instruct`, 300 iterations on the prototype `data/`) were early prototypes. Their datasets and adapter folders have since been removed; the adapters' `adapter_config.json` files are in git history.
 
 ## Evaluation & Benchmarking
 

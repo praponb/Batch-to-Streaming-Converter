@@ -102,13 +102,7 @@ mlx-lm 0.32 prints training progress as a table (iteration, loss, tok/s, tokens)
 
 ## After a reboot (Mac mini)
 
-```zsh
-ssh b2s-mini-unlock                                    # from the MacBook, if FileVault is waiting: enter the password
-ssh b2s-mini '~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx/webapp/macmini/b2s_service.sh status'   # both running, flag absent, 200, model ok
-ssh b2s-mini 'cd ~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx && .venv/bin/python gpu_probe_mm.py'  # ~19 TFLOPS on a healthy GPU
-ssh b2s-mini '/opt/homebrew/bin/cloudflared tunnel info batch2stream'                 # exactly one connector, darwin_arm64
-curl -s -o /dev/null -w '%{http_code}\n' https://batch2stream.praponb.com/           # 302 (Access login)
-```
+Follow [`after-reboot.md`](after-reboot.md): FileVault unlock (`ssh b2s-mini-unlock`), a new tmux session, `security unlock-keychain` (Claude Code and the `gh` token need it), then the service, GPU, tunnel and site checks.
 
 ## Gotchas
 

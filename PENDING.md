@@ -28,14 +28,15 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 ## Low priority
 12. [ ] **Before making the repo public:** replace `batch2stream.praponb.com` (README, `CLAUDE.md`) and `/Users/praponb` (launchd plists, `CLAUDE.md`, `webapp/macmini/` scripts) with placeholders.
 13. **Known limits, nothing to do:**
-    - `data_v3` to `data_v5` can't be regenerated, but the files are kept.
-    - The old adapters (`adapters_3b`, `adapters_7b`, `adapters_7b_v2`) still have the v1/v2 bugs. They're kept for reference only.
+    - `data_v3` to `data_v5` can't be regenerated; they were removed from the working tree on 2026-12-01 but stay in git history (`git checkout 427ec1a -- data_v5`).
+    - The retired adapter folders (v1–v6, `v6_m6`, `q35_9b_v7`, `q38_9b_v7`, `q38_9b_r1`, `q38_9b_r2`; 910 MB with weights) were moved to `~/b2s-archive/adapters/` on the mini on 2026-12-01. It holds the only copy of the v6 weights; delete it whenever it's no longer wanted.
 
 ## Done on 2026-12-01 (clean-up)
 - Mac mini, about 47 GB freed: the bf16 `empero-ai/Qwen3.8-9B-Distill` source (19.3 GB, `hf cache rm`); leftover Qwen3.8-27B files in the HF cache's shared store (16.1 GB); the step 200–800 checkpoints in every `adapters_*` folder (4.5 GB; each final `adapters.safetensors` stays); the checkpoint copies in `ckpt_eval/` (1.0 GB; reports stay); `~/b2s-macmini-transfer` (1.9 GB); `~/GitHub/Batch-to-Streaming-Converter.zip` (4.3 GB, a 2026-11-05 snapshot); smoke logs.
 - Not touched: the other projects' models in the HF cache, including the unreferenced Qwen3.5-35B-A3B blobs (about 20 GB). Never run `hf cache prune`.
 - oMLX: `b2s-v6` alias removed; `b2s-q38-r3` (live) and `b2s-v7` (rollback) stay pinned.
 - Ubuntu: `batch2stream:v6-q8` and `~/batch2stream/` (23 GB) deleted; the sudo part is item 4.
+- Project folders: the 12 retired adapter folders moved to `~/b2s-archive/adapters/`; `data_v3`–`data_v6` removed from the repo (in git history); empty checkpoint folders in `ckpt_eval/` removed (reports kept). Added `after-reboot.md`.
 - GitHub: release `v6` deleted (the `v6` tag stays); `webapp/macmini/m2-versions/`, `webapp/macmini/prepare_transfer.sh` and all of `webapp/ubuntu/` except `cloudflared-batch2stream.yml` removed from the repo; smoke logs ignored.
 
 ## Done on 2026-11-30 (migration day)
