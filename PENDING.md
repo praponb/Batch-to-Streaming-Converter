@@ -10,16 +10,16 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 2. [x] v7 passed the gate in-process and through oMLX (20/20), went live at 16:09, and the 7 web examples are 7/7 valid. Release `v7` published.
 2b. [x] Three Qwen3.8-9B tuning rounds (16:35–22:24, `train_q38_round.sh`): r1 15/20, r2 19/20, **r3 20/20** (in-process and through oMLX), 7/7 web examples; live as `b2s-q38-r3` at 22:31. `b2s-v6` unpinned. Release `q38-r3` published.
 3. [x] M6 timings recorded in `CLAUDE.md`.
-3a. [ ] **About 2026-12-07:** if r3 has had no problems, decide whether to keep `b2s-v7` pinned (rollback) or unpin it. Keep **at most two pinned models**: the oMLX prefill ceiling is 14 GB, and three pinned (13.55 GB) made it reject every prompt. `b2s-v6` can be removed (`omlx_settings.py remove --alias b2s-v6` while oMLX is stopped).
-3b. [ ] Optional: free disk from the losing candidates: the HF cache copy of `empero-ai/Qwen3.8-9B-Distill` (18 GB, only needed to re-convert) and `mlx-community/Qwen3.5-9B-MLX-4bit`, plus the `adapters_q35_9b_v7`, `adapters_q38_9b_v7`, `adapters_q38_9b_r1`, `adapters_q38_9b_r2` checkpoints. **Keep `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit`: it is the live base model.**
+3a. [ ] **About 2026-12-07:** if r3 has had no problems, decide whether to keep `b2s-v7` pinned (rollback) or unpin it. Keep **at most two pinned models**: the oMLX prefill ceiling is 14 GB, and three pinned (13.55 GB) made it reject every prompt. (`b2s-v6` was removed on 2026-12-01.)
+3b. [x] Disk clean-up (2026-12-01): see "Done on 2026-12-01" below. `mlx-community/Qwen3.5-9B-MLX-4bit` stays: it shares its files with `Qwen3.5-9B-4bit`, which another project uses, so removing it frees nothing. **Keep `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit`: it is the live base model.**
 
 ## Boot without login (done 2026-11-30 09:52)
 - [x] batch2stream runs as LaunchDaemons (`install_daemons.sh`, `b2s_service.sh`), because the SSH unlock doesn't log in.
 - [x] Reboot test with only `ssh b2s-mini-unlock` passed (reboot 09:55, unlock about 10:04): with no login (`/dev/console` = root), all services and the tunnel came back by themselves, and the GPU read 19.3 TFLOPS.
 
 ## Phase 5 clean-up
-4. [ ] **About 2026-12-07:** remove the Ubuntu fallback (`ollama rm batch2stream:v6-q8`, delete `~/batch2stream/`, about 25 GB). Afterwards, `webapp/ubuntu/` only needs `cloudflared-batch2stream.yml` (the shared tunnel config).
-5. [ ] Delete `~/b2s-macmini-transfer` (1.9 GB) on the mini (the MacBook copy goes with the project removal on 2026-11-30). Everything in it is installed (tunnel credentials in `~/.cloudflared/` and `/etc/cloudflared-batch2stream/`, old adapters and `ckpt_eval/` in the repo, checksums checked on 2026-11-30), and the folder holds a spare copy of the tunnel credentials.
+4. [ ] **User, on Ubuntu:** `sudo bash ~/remove_b2s_fallback.sh` removes the two disabled units (`batch2stream-web`, `cloudflared-batch2stream`) and `/etc/cloudflared-batch2stream`; it leaves `/etc/cloudflared` (inventory) alone. Already done on 2026-12-01: `ollama rm batch2stream:v6-q8`, `~/batch2stream/` deleted (23 GB), `webapp/ubuntu/` trimmed to `cloudflared-batch2stream.yml`.
+5. [x] Deleted 2026-12-01: `~/b2s-macmini-transfer` (1.9 GB) on the mini (the MacBook copy goes with the project removal on 2026-11-30). Everything in it is installed (tunnel credentials in `~/.cloudflared/` and `/etc/cloudflared-batch2stream/`, old adapters and `ckpt_eval/` in the repo, checksums checked on 2026-11-30), and the folder holds a spare copy of the tunnel credentials.
 6. [ ] Optional: rename the mini (`PraponBs-Mac-Mini-M6`), and move its `gh` token from `~/.config/gh/hosts.yml` into the keychain (`gh auth login` at the mini's screen).
 
 ## Develop on the Mac mini
@@ -30,6 +30,13 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 13. **Known limits, nothing to do:**
     - `data_v3` to `data_v5` can't be regenerated, but the files are kept.
     - The old adapters (`adapters_3b`, `adapters_7b`, `adapters_7b_v2`) still have the v1/v2 bugs. They're kept for reference only.
+
+## Done on 2026-12-01 (clean-up)
+- Mac mini, about 47 GB freed: the bf16 `empero-ai/Qwen3.8-9B-Distill` source (19.3 GB, `hf cache rm`); leftover Qwen3.8-27B files in the HF cache's shared store (16.1 GB); the step 200–800 checkpoints in every `adapters_*` folder (4.5 GB; each final `adapters.safetensors` stays); the checkpoint copies in `ckpt_eval/` (1.0 GB; reports stay); `~/b2s-macmini-transfer` (1.9 GB); `~/GitHub/Batch-to-Streaming-Converter.zip` (4.3 GB, a 2026-11-05 snapshot); smoke logs.
+- Not touched: the other projects' models in the HF cache, including the unreferenced Qwen3.5-35B-A3B blobs (about 20 GB). Never run `hf cache prune`.
+- oMLX: `b2s-v6` alias removed; `b2s-q38-r3` (live) and `b2s-v7` (rollback) stay pinned.
+- Ubuntu: `batch2stream:v6-q8` and `~/batch2stream/` (23 GB) deleted; the sudo part is item 4.
+- GitHub: release `v6` deleted (the `v6` tag stays); `webapp/macmini/m2-versions/`, `webapp/macmini/prepare_transfer.sh` and all of `webapp/ubuntu/` except `cloudflared-batch2stream.yml` removed from the repo; smoke logs ignored.
 
 ## Done on 2026-11-30 (migration day)
 - Phase 1: `setup.sh` on the mini (05:55–05:58 Bangkok), with oMLX 0.8.4, both base models and the `b2s-v6` alias. `pmset` set. FileVault stays **on**: unlock with `ssh b2s-mini-unlock`.

@@ -58,7 +58,7 @@ batch2streaming-mlx/
 ├── adapters_7b_v4/               # Experimental: v3 continued on data_v4 (fixes HO7, but regresses on some column names)
 ├── adapters_7b_v5/               # LoRA adapters trained from scratch on data_v5/
 ├── data_v7/                      # v7 dataset: v6 + varied stream-join SELECT shapes (fix for HO9)
-├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — live until 2026-11-30 (oMLX alias b2s-v6, kept for rollback)
+├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — live until 2026-11-30 (no longer served)
 ├── adapters_7b_v7/               # LoRA adapters trained from scratch on data_v7/ — live 2026-11-30 16:09–22:31 (oMLX alias b2s-v7, kept for rollback)
 ├── adapters_q38_9b_r3/           # Qwen3.8-9B distill LoRA on data_v7, tuning round 3 — live since 2026-11-30 22:31 (oMLX alias b2s-q38-r3)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v6/)
@@ -91,7 +91,7 @@ batch2streaming-mlx/
 ├── webapp/                       # Web UI + API for batch2stream.praponb.com
 │   ├── macmini/                  # Mac mini: setup, cutover, oMLX model registry, deploy and training scripts
 │   ├── launchd/                  # LaunchAgents for oMLX (model) and the web app
-│   └── ubuntu/                   # Former Ubuntu deployment (fallback until ~2026-12-07); the tunnel config is shared
+│   └── ubuntu/                   # Only the shared tunnel config (the Ubuntu deployment was removed on 2026-12-01; it is in git history)
 ├── macmini-m6-migration.md       # Mac mini migration plan and results
 ├── PENDING.md                    # Checklist of open items
 ├── CLAUDE.md                     # Operating guide: environments, retraining workflow, deployment, gotchas
@@ -99,7 +99,7 @@ batch2streaming-mlx/
 └── README.md
 ```
 
-Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3); the previous adapters are on the [`v7`](../../releases/tag/v7) and [`v6`](../../releases/tag/v6) releases.
+Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3); the previous v7 adapter (the rollback) is on the [`v7`](../../releases/tag/v7) release. Training checkpoints other than each folder's final `adapters.safetensors` were deleted on 2026-12-01.
 
 The v1/v2 prototype files (the `data/`, `data_10k/` and `data_2k_curated/` datasets, `prepare_dataset.py`, the A/B and keyword test scripts, `run_inference.py`, the root `Modelfile` and the fused 3B / GGUF export) were removed on 2026-10-12 because they carried the bugs fixed in v3. They are still in git history (commit `f57d405`).
 

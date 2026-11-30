@@ -21,3 +21,8 @@ models/
 llama.cpp/
 
 .DS_Store
+
+# Smoke-test and aborted training logs (not kept)
+*_smoke.log
+*_smoke.*.log
+*.slow-nice*.log
