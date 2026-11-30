@@ -10,7 +10,7 @@ Operating guide for this repo. History and results are in `WORKLOG.md`; user-fac
 - **Rollback:** `b2s-v7` (Qwen2.5-Coder-7B + `adapters_7b_v7`, 20/20, Release `v7`) is still registered and pinned: set `B2S_MODEL_NAME=b2s-v7` in `webapp/serving.env` and run `./webapp/macmini/b2s_service.sh web-restart`. `b2s-v6` is registered but unpinned (loads on demand).
 - **oMLX memory guard:** the prefill ceiling is pinned at 14 GB. Three pinned models (v6 + v7 + the 9B, 13.55 GB) made oMLX reject **every** prompt with `prefill_memory_exceeded`, including the live one. Keep at most two pinned models, and after any `omlx_settings.py add --pin` send a test prompt to the live alias.
 - **Host:** Mac mini `praponb@192.168.1.50` (`ssh b2s-mini` from the MacBook). Cut over from Ubuntu on 2026-11-30 08:34 Bangkok. The tunnel has one `darwin_arm64` connector.
-- **Fallback until about 2026-12-07:** Ubuntu (`prapon@192.168.1.49`) still has Ollama `batch2stream:v6-q8`, with its `batch2stream-web` and `cloudflared-batch2stream` units disabled. The rollback steps are at the top of `webapp/macmini/cutover.sh`. After that date, remove them (see `PENDING.md`).
+- **No Ubuntu fallback any more (removed 2026-12-01):** the Ollama model `batch2stream:v6-q8` and `~/batch2stream/` are deleted on Ubuntu. Its disabled `batch2stream-web` / `cloudflared-batch2stream` units go with `sudo bash ~/remove_b2s_fallback.sh` (PENDING 4). Rollback is now only to `b2s-v7` on the mini.
 - **Git:** remote `github.com/praponb/Batch-to-Streaming-Converter` (private). The working branch is `b_pbv_main`; `main` holds merges.
 - **Open items:** `PENDING.md`.
 
@@ -41,7 +41,7 @@ The project was removed from the MacBook on 2026-11-30 (decision D5 changed from
 |---|---|---|
 | Mac mini M6, 32 GB, macOS 27 (`b2s-mini`, 192.168.1.50) | Serving + training | Also runs the user's **sql2pyspark** and **metalsql** sites (Ollama `sql2pyspark:*`, LaunchDaemons `com.praponb.{ollama,sql2pyspark,metalsql,cloudflared-sql2pyspark,cloudflared-metalsql}`). **Never touch those.** FileVault is on: after a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. That does **not** log `praponb` in, which is why batch2stream runs as LaunchDaemons. |
 | MacBook Air M2, 16 GB | Former dev/training machine | SSH to LAN hosts needs `ProxyCommand nc %h %p` (macOS quirk). Its tunnel daemon `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` must stay **unloaded**. |
-| Ubuntu server (`prapon@192.168.1.49`) | inventory, other projects; batch2stream fallback until ~2026-12-07 | Its `cloudflared.service` is the inventory tunnel: never edit it for batch2stream. |
+| Ubuntu server (`prapon@192.168.1.49`) | inventory, other projects (no batch2stream since 2026-12-01) | Its `cloudflared.service` is the inventory tunnel: never edit it for batch2stream. |
 
 `sudo` needs the user's password on every machine. Bundle sudo steps into one script per machine; the user runs it in their own Terminal, and Claude verifies over SSH.
 
@@ -55,7 +55,7 @@ Over SSH, the mini's login keychain is locked and `PATH` lacks `/opt/homebrew/bi
 | `.venv-validate` | 3.11 (uv) | apache-flink 1.20, pyspark 4.3, apache-beam 2.48, Java 17 at `/opt/homebrew/opt/openjdk@17` | `validate_streaming.py` only |
 | `.venv-omlx` | 3.13 (uv) | oMLX 0.8.4 from the sha-pinned release wheel (native kernels included) | serving (`webapp/run_model.sh`) |
 
-Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/huggingface`: `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit`, `mlx-community/Qwen3.5-9B-MLX-4bit` and the bf16 source `empero-ai/Qwen3.8-9B-Distill`. Its 4-bit MLX conversion is the local folder `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit` (made by `train_q38_9b_v7.sh`); `omlx_settings.py add --base` also accepts such a folder. Don't use `mlx-community/Qwen3.5-9B-4bit`, which was built from the Base model. `webapp/macmini/m2-versions/` has the MacBook's exact package versions; v6 reproduced without them.
+Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/huggingface`: `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit` and `mlx-community/Qwen3.5-9B-MLX-4bit`. The live base is the local folder `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit` (a 4-bit conversion of `empero-ai/Qwen3.8-9B-Distill`, made by `train_q38_9b_v7.sh`; the 19 GB bf16 source was deleted on 2026-12-01, so re-converting downloads it again); `omlx_settings.py add --base` also accepts such a folder. **Never run `hf cache prune`:** the cache is shared with sql2pyspark and metalsql, and its unreferenced blobs (Qwen3.5-35B-A3B, about 20 GB) are theirs. Remove only a named repo with `hf cache rm model/<repo>`. Don't use `mlx-community/Qwen3.5-9B-4bit`, which was built from the Base model.
 
 ## Serving (oMLX)
 
