@@ -7,7 +7,7 @@ The Mac mini becomes the serving **and** training host. It serves with **oMLX**:
 | File | Runs on | What it does |
 |---|---|---|
 | `prepare_transfer.sh` | MacBook M2 | Phase 0: collects tunnel credentials, `cert.pem`, old adapters and `ckpt_eval/` into `~/b2s-macmini-transfer`. Copy it across with `rsync` over SSH, never git or cloud. Verifies the `v6` release matches the live adapter. |
-| `setup.sh` | Mac mini | Phase 1: Homebrew packages, `.venv`, `.venv-validate`, `.venv-omlx` (oMLX wheel pinned by sha256, native kernels and flags checked), v6 adapter from the release, both base models, the `b2s-v6` alias, LaunchAgents (not loaded), `pmset`. Safe to re-run. |
+| `setup.sh` | Mac mini | Phase 1: Homebrew packages, `.venv`, `.venv-validate`, `.venv-omlx` (oMLX wheel pinned by sha256, native kernels and flags checked), v6 adapter from the release, both base models, the `b2s-v6` alias, LaunchAgents (not loaded), `pmset`. Safe to re-run. FileVault stays on: after a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. |
 | `cutover.sh` | Mac mini | Phase 3: starts oMLX and the web app, adds the Mac mini connector, then asks before it disables batch2stream on Ubuntu. Rollback is at the top of the file. |
 | `com.praponb.cloudflared-batch2stream.plist` | Mac mini | LaunchDaemon for the tunnel connector. It reads `/etc/cloudflared-batch2stream/config.yml`, which `cutover.sh` installs from `webapp/ubuntu/cloudflared-batch2stream.yml`, so both hosts run the identical config. |
 | `omlx_settings.py` | Mac mini | Registers the models oMLX serves: `models/<base>-<alias>` (symlink to the base model in the HF cache) plus its entry in `~/.omlx/model_settings.json` (alias, adapter, pinned, thinking). `add`, `remove`, `list`. Run it while oMLX is stopped. |
@@ -20,5 +20,4 @@ Related files outside this folder: `webapp/run_model.sh` (starts oMLX on 127.0.0
 
 ## Open decisions
 
-- **FileVault:** on (someone unlocks the disk after a reboot before the site returns) or off with automatic login (the site returns by itself; recommended). See Phase 1 step 4 of the plan.
 - **`line-bot.praponb.com`:** it has returned 404 since the 2026-10-05 cutover because the shared config has no route for it. To restore it, add the route to `webapp/ubuntu/cloudflared-batch2stream.yml` and run the service on the Mac mini. The M2's tunnel daemon (`/Library/LaunchDaemons/com.cloudflare.cloudflared.plist`) must stay unloaded: its `~/.cloudflared/config.yml` uses the same tunnel with a **different** config.

@@ -182,6 +182,11 @@ async def convert(req: ConvertRequest):
                             if data == "[DONE]":
                                 break
                             chunk = json.loads(data)
+                            if err := chunk.get("error"):
+                                # oMLX ส่ง error กลางสตรีม (เช่น GPU memory ไม่พอ) เป็น chunk {"error": {...}} ไม่มี choices
+                                msg = err.get("message", err) if isinstance(err, dict) else err
+                                yield sse({"type": "error", "message": f"Model server error: {str(msg)[:300]}"})
+                                return
                             if chunk.get("usage"):
                                 tokens = chunk["usage"].get("completion_tokens", tokens)
                             for choice in chunk.get("choices", []):

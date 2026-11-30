@@ -21,7 +21,7 @@ Plan for moving batch2stream to a Mac mini (M6, 32 GB). Revised on 2026-11-29/30
 | macOS updates | `softwareupdate -l`, `sudo softwareupdate -i -a -R` | |
 | Hostname | `scutil --set` | |
 | Fixed IP | not needed | The Cloudflare tunnel is outbound-only, and SSH can use `b2s-mini.local`. |
-| FileVault / auto-login | `fdesetup`, `sysadminctl -autologin` | Decision still open; see [Phase 1](#phase-1-setup-site-stays-on-ubuntu-15-h). |
+| FileVault | `fdesetup status`, `ssh b2s-mini-unlock` | Decided 2026-11-30: stays **on**. After a reboot, unlock the disk over pre-boot SSH. See [Phase 1](#phase-1-setup-site-stays-on-ubuntu-15-h) step 4 and the Phase 2 reboot test. |
 | Homebrew | `NONINTERACTIVE=1` installer | Installs the Command Line Tools (and git) too. |
 | GitHub login | `gh auth token \| ssh b2s-mini gh auth login --with-token` | Reuses the MacBook's login with no browser. The token only travels over SSH on your LAN. |
 | Move credentials | `rsync` over SSH | Replaces AirDrop/USB. Never git or cloud. |
@@ -92,9 +92,7 @@ brew install gh
 ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 && ssh-copy-id prapon@192.168.1.49   # cutover.sh uses SSH to Ubuntu
 ```
 
-**4. Decide FileVault (open decision).** Check it with `fdesetup status`. The services are LaunchAgents, so they only start after `praponb` logs in.
-- **Recommended: FileVault off, automatic login.** After a power cut the site comes back by itself. Run `sudo fdesetup disable` (decryption runs in the background), then `sudo sysadminctl -autologin set -userName praponb -password -`.
-- FileVault on: after every reboot, someone has to unlock the disk and log in before the site returns.
+**4. FileVault: stays on (decided 2026-11-30).** After every reboot or power cut, the site stays down until someone unlocks the disk. From the MacBook, run `ssh b2s-mini-unlock` and enter the mini's password. That alias in `~/.ssh/config` uses the pre-boot host key in `~/.ssh/known_hosts_macmini_preboot` and the IP 192.168.1.50, because mDNS isn't up before boot. The mini's other services (Ollama, sql2pyspark, metalsql) are LaunchDaemons with `UserName praponb`, so they start once the disk is unlocked. batch2stream's model and web services are LaunchAgents, so they need `praponb` logged in. The Phase 2 reboot test checks that an SSH unlock also does that login.
 
 **5. From the MacBook: GitHub login and credentials.** No browser and no AirDrop.
 ```zsh
@@ -129,6 +127,19 @@ curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health
   memory_pressure | tail -1          # also: vm_stat; "Peak mem" in the training output
   ```
   If memory stays healthy, the mini can train while serving. If not, run training with `UNLOAD_MODEL=1`, which takes the site offline for the run, so confirm with the user first.
+**Results 2026-11-30 (07:12–07:31 Bangkok):**
+- Benchmark through oMLX: **19/20, only HO9 fails**. All 20 outputs are identical to the M2's `benchmark_report_v6.outputs.json`. About 35 tok/s; generation takes about 4 min.
+- Web examples through `/api/convert` on 8100: **7/7 valid**, 35 tok/s, no `<think>` in the output.
+- Memory test: **fails when Ollama's `sql2pyspark:latest` (5.7 GB) is loaded.** With that model, oMLX, conversions and Qwen3.5-9B training all running, Metal ran out of memory at the first training step. Training stopped, 5 conversions failed, and oMLX recovered by itself. **Passes without the Ollama model:** 20 iterations finished, all 28 conversions succeeded (20–35 tok/s while training), and nothing more went to swap. Ollama loads its model whenever someone uses sql2pyspark, so a long training run alongside serving isn't safe. See Phase 4.
+- Fixed in `webapp/app.py`: oMLX reports a failure inside the stream as a `{"error": …}` chunk, and the page now shows it as an error. Before, it showed "done" with empty output.
+
+- [ ] **Reboot test (FileVault on).** It takes the mini's sql2pyspark and metalsql sites down for a few minutes, so pick a quiet time. Both password steps are typed by the user:
+  ```zsh
+  ssh -t b2s-mini 'sudo shutdown -r now'
+  ssh b2s-mini-unlock                     # ~1 min later: pre-boot SSH, enter the password to unlock the disk
+  ssh b2s-mini 'stat -f %Su /dev/console; launchctl list | grep batch2stream'   # praponb, model + web with PIDs
+  ```
+  Then run "After a reboot, check" (the tunnel lines only after cutover). If `/dev/console` shows `root` (the login window) and the batch2stream agents aren't running, the SSH unlock doesn't log `praponb` in. In that case, convert `com.praponb.batch2stream-{model,web}` to LaunchDaemons with `UserName praponb`, as the mini's other services already are. That also means the scripts that run `launchctl … gui/$(id -u)` (`deploy_model.sh`, `UNLOAD_MODEL=1`, `cutover.sh`) need `sudo launchctl … system/`.
 
 ## Phase 3: cutover (~15 min, no downtime)
 
@@ -137,7 +148,7 @@ curl -s -H 'Cf-Access-Authenticated-User-Email: check' 127.0.0.1:8100/api/health
 
 ## Phase 4: training on the mini (after cutover)
 
-Start each job with `nohup` (Claude Code background tasks stop after 2 h). Add `UNLOAD_MODEL=1` only if the memory test failed. Re-measure the timings on the first run and update `CLAUDE.md`.
+Start each job with `nohup` (Claude Code background tasks stop after 2 h). The memory test failed with Ollama's sql2pyspark model loaded (see the Phase 2 results). Either run with `UNLOAD_MODEL=1`, which takes batch2stream offline for the whole run, so confirm with the user first, or train while sql2pyspark is idle and accept the risk that a sql2pyspark request during the run makes training (and conversions) fail. Re-measure the timings on the first run and update `CLAUDE.md`.
 
 **4a. v6 reproduction + v7 on Qwen2.5 (~3 h):**
 ```zsh
