@@ -1,0 +1,101 @@
+model stopped (the site is offline)
+the site is offline until this script ends
+ROUND r1: iters: 800 num_layers: 32  rank: 16 learning_rate: 1.0e-4  arguments: [1.0e-4, 800, 1.0e-5] seed: 42 
+STAGE smoke 16:35
+    20    0.114 ▼       31      6.4k
+STAGE train ./adapters_q38_9b_r1 16:40
+STAGE bench ./adapters_q38_9b_r1 18:59
+[gen] ID1   231 tok    8.5s  Flink tumbling window
+[gen] ID2   250 tok    9.2s  Flink hopping window
+[gen] ID3   241 tok    8.8s  Flink deduplication
+[gen] ID4   371 tok   13.5s  Flink temporal join
+[gen] ID5   341 tok   12.4s  PySpark window aggregation
+[gen] ID6   489 tok   17.8s  PySpark stream-stream join
+[gen] ID7   336 tok   12.2s  PySpark stream-static join
+[gen] HO1   231 tok    8.5s  Flink tumble, loose prompt, no watermark
+[gen] HO2   250 tok    9.2s  Flink hop, new table, unseen intervals
+[gen] HO3   230 tok    8.5s  Flink dedup, new table
+[gen] HO4   384 tok   14.0s  Flink temporal join, new tables
+[gen] HO5   361 tok   13.1s  PySpark window, lowercase one-line SQL
+[gen] HO6   524 tok   19.0s  PySpark stream-stream, new tables + gap
+[gen] HO7   500 tok   18.1s  PySpark stream-stream, no time columns given
+[gen] HO9   499 tok   18.1s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  514 tok   18.7s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  374 tok   13.6s  Flink temporal join, no time columns
+[gen] HO12  503 tok   18.3s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  233 tok    8.6s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   334 tok   12.2s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[FAIL] HO2  valid=False checks=2/2  : org.apache.flink.table.api.ValidationException: SQL validation failed. From line 5, column 9 to line 5, column 11: Column 'kwh' not found in any table  [statement: SELECT]
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[FAIL] HO7  valid=False checks=4/4  name 'stream_status_events' is not defined
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `p`.`customer_id` cannot be resolved. Did you mean one of the following? [`o`.`customer_id`, `o`
+[FAIL] HO10 valid=False checks=4/5  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `c`.`parcel_id` cannot be resolved. Did you mean one of the following? [`x`.`parcel_id`, `y`.`pa
+[FAIL] HO11 valid=False checks=2/2  py4j.Py4JException: Method exceptionString([class scala.Some]) does not exist  [statement: SELECT]
+[PASS] HO12 valid=True  checks=5/5  
+[PASS] HO13 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 15/20  -> benchmark_report_q38_9b_r1.md
+STAGE bench ./ckpt_eval/q38_9b_r1_600 19:03
+[gen] ID1   223 tok    8.3s  Flink tumbling window
+[gen] ID2   250 tok    9.2s  Flink hopping window
+[gen] ID3   241 tok    8.8s  Flink deduplication
+[gen] ID4   371 tok   13.5s  Flink temporal join
+[gen] ID5   341 tok   12.4s  PySpark window aggregation
+[gen] ID6   469 tok   17.1s  PySpark stream-stream join
+[gen] ID7   336 tok   12.2s  PySpark stream-static join
+[gen] HO1   223 tok    8.2s  Flink tumble, loose prompt, no watermark
+[gen] HO2   250 tok    9.2s  Flink hop, new table, unseen intervals
+[gen] HO3   230 tok    8.5s  Flink dedup, new table
+[gen] HO4   384 tok   14.0s  Flink temporal join, new tables
+[gen] HO5   361 tok   13.2s  PySpark window, lowercase one-line SQL
+[gen] HO6   524 tok   19.1s  PySpark stream-stream, new tables + gap
+[gen] HO7   525 tok   19.1s  PySpark stream-stream, no time columns given
+[gen] HO9   521 tok   19.0s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  494 tok   18.3s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  380 tok   14.1s  Flink temporal join, no time columns
+[gen] HO12  526 tok   19.5s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  225 tok    8.5s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   334 tok   12.3s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[FAIL] HO2  valid=False checks=2/2  : org.apache.flink.table.api.ValidationException: SQL validation failed. From line 5, column 9 to line 5, column 11: Column 'kwh' not found in any table  [statement: SELECT]
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[FAIL] HO9  valid=False checks=4/4  [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `p`.`customer_id` cannot be resolved. Did you mean one of the following? [`o`.`customer_id`, `o`
+[PASS] HO10 valid=True  checks=5/5  
+[FAIL] HO11 valid=False checks=2/2  : org.apache.flink.table.api.ValidationException: SQL validation failed. From line 2, column 7 to line 2, column 16: Column 'reading_id' not found in table 'e'  [statement: SELECT]
+[PASS] HO12 valid=True  checks=5/5  
+[PASS] HO13 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 17/20  -> ckpt_eval/report_q38_9b_r1_600.md
+
+== Summary (live: v7 20/20)
+benchmark_report_v7.md                   20/20 (100%) fails: 
+benchmark_report_q38_9b_v7.md            18/20 (90%)  fails: HO4 HO9 
+benchmark_report_q38_9b_r1.md            15/20 (75%)  fails: HO2 HO7 HO9 HO10 HO11 
+ckpt_eval/report_q38_9b_r1_600.md        17/20 (85%)  fails: HO2 HO9 HO11 
+PIPELINE DONE r1 19:08
+model up
+model back 19:08

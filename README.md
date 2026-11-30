@@ -59,7 +59,8 @@ batch2streaming-mlx/
 ├── adapters_7b_v5/               # LoRA adapters trained from scratch on data_v5/
 ├── data_v7/                      # v7 dataset: v6 + varied stream-join SELECT shapes (fix for HO9)
 ├── adapters_7b_v6/               # LoRA adapters trained from scratch on data_v6/ — live until 2026-11-30 (oMLX alias b2s-v6, kept for rollback)
-├── adapters_7b_v7/               # LoRA adapters trained from scratch on data_v7/ — live since 2026-11-30 (oMLX alias b2s-v7 on the Mac mini)
+├── adapters_7b_v7/               # LoRA adapters trained from scratch on data_v7/ — live 2026-11-30 16:09–22:31 (oMLX alias b2s-v7, kept for rollback)
+├── adapters_q38_9b_r3/           # Qwen3.8-9B distill LoRA on data_v7, tuning round 3 — live since 2026-11-30 22:31 (oMLX alias b2s-q38-r3)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v6/)
 ├── lora_config_7b_v3.yaml        # Training config for adapters_7b_v3
 ├── lora_config_7b_v4.yaml        # Training config for adapters_7b_v4 (resumes from v3)
@@ -68,6 +69,7 @@ batch2streaming-mlx/
 ├── lora_config_7b_v7.yaml        # Training config for adapters_7b_v7 (Qwen2.5-Coder-7B on data_v7)
 ├── lora_config_q35_9b_v7.yaml    # Training config for adapters_q35_9b_v7 (Qwen3.5-9B on data_v7)
 ├── lora_config_q38_9b_v7.yaml    # Training config for adapters_q38_9b_v7 (community Qwen3.8-9B distill on data_v7)
+├── lora_config_q38_9b_r1..r3.yaml  # Qwen3.8-9B tuning rounds (r1: 32 layers; r2: lr 5e-5; r3: r2 + dropout 0.05, live)
 ├── validate_streaming.py         # Runs generated code through real Flink 1.20 / Spark planners (.venv-validate)
 ├── benchmark.py                  # Validated benchmark: in-distribution + held-out prompts
 ├── benchmark_report.md           # Legacy keyword-only report for v2 (6/6, but none of the code runs)
@@ -78,9 +80,11 @@ batch2streaming-mlx/
 ├── benchmark_report_v6_omlx.md   # v6 served by oMLX on the Mac mini (19/20, outputs identical to v6)
 ├── benchmark_report_v6_m6.md     # v6 retrained on the Mac mini M6 as a reproduction check (19/20)
 ├── benchmark_report_v7.md        # Validated benchmark report for v7 (20/20)
-├── benchmark_report_b2s-v7_omlx.md  # v7 served by oMLX on the Mac mini, the live build (20/20)
+├── benchmark_report_b2s-v7_omlx.md  # v7 served by oMLX on the Mac mini (20/20)
 ├── benchmark_report_q35_9b_v7.md # Qwen3.5-9B on data_v7 (19/20: HO9, not deployed)
 ├── benchmark_report_q38_9b_v7.md # Community Qwen3.8-9B distill on data_v7 (18/20: HO4, HO9, not deployed)
+├── benchmark_report_q38_9b_r1..r3.md  # Qwen3.8-9B tuning rounds: r1 15/20, r2 19/20, r3 20/20
+├── benchmark_report_q38_9b_r3_omlx.md  # r3 served by oMLX on the Mac mini, the live build (20/20)
 ├── benchmark_report_v6_ubuntu_q8.md  # v6 as GGUF Q8_0 on Ollama (Ubuntu CPU), served 2026-10-05 to 2026-11-30 (19/20)
 ├── benchmark_report_v6_ubuntu_q4.md  # v6 as GGUF Q4_K_M (18/20: HO6 regression, not deployed)
 ├── benchmark_report_v2_validated.md  # Same validated benchmark for v2 (0/15)
@@ -95,7 +99,7 @@ batch2streaming-mlx/
 └── README.md
 ```
 
-Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **v7 adapter** is attached to the [`v7` GitHub Release](../../releases/tag/v7); the previous v6 adapter is on the [`v6` release](../../releases/tag/v6).
+Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3); the previous adapters are on the [`v7`](../../releases/tag/v7) and [`v6`](../../releases/tag/v6) releases.
 
 The v1/v2 prototype files (the `data/`, `data_10k/` and `data_2k_curated/` datasets, `prepare_dataset.py`, the A/B and keyword test scripts, `run_inference.py`, the root `Modelfile` and the fused 3B / GGUF export) were removed on 2026-10-12 because they carried the bugs fixed in v3. They are still in git history (commit `f57d405`).
 
@@ -114,12 +118,15 @@ pip install mlx-lm transformers huggingface-hub
 
 ### 2. Download the Trained Adapter (optional)
 
-To use the trained v7 model (the live one) without retraining, download it from the GitHub Release:
+To use the live model without retraining, download its adapter from the GitHub Release. Its base is a local 4-bit conversion of the community `empero-ai/Qwen3.8-9B-Distill`:
 
 ```bash
-gh release download v7 --pattern 'adapters_7b_v7.zip'
-unzip -o adapters_7b_v7.zip
+gh release download q38-r3 --pattern 'adapters_q38_9b_r3.zip'
+unzip -o adapters_q38_9b_r3.zip
+mlx_lm.convert --hf-path empero-ai/Qwen3.8-9B-Distill --mlx-path ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit -q --q-bits 4 --q-group-size 64
 ```
+
+The previous Qwen2.5-Coder-7B adapter (v7, 20/20) is on the `v7` release (`adapters_7b_v7.zip`).
 
 ### 3. Generate Training Datasets
 
@@ -179,17 +186,20 @@ python3 benchmark.py --adapter ./adapters_7b_v3 --report benchmark_report_v3.md
 | `adapters_7b_v4` | 7/7 | 8/11 | **15/18** (first 18 cases) | HO2, HO5: writes `kafka` instead of column `kwh`; HO9 |
 | `adapters_7b_v5` | 7/7 | 10/13 | **17/20** | HO9; HO12, HO13: ignores watermarks stated in informal wording |
 | `adapters_7b_v6` | 7/7 | 12/13 | **19/20** | HO9: declares `event_time` in only one of the two schemas |
-| `adapters_7b_v7` (live) | 7/7 | 13/13 | **20/20** | none (iteration-600 checkpoint also 20/20) |
+| `adapters_7b_v7` | 7/7 | 13/13 | **20/20** | none (iteration-600 checkpoint also 20/20) |
 | `adapters_q35_9b_v7` (Qwen3.5-9B) | 7/7 | 12/13 | **19/20** | HO9 |
 | `adapters_q38_9b_v7` (community Qwen3.8-9B distill) | 7/7 | 11/13 | **18/20** | HO4: writes `rent_time` instead of column `rental_time`; HO9 |
+| `adapters_q38_9b_r1` (Qwen3.8-9B, all 32 layers) | 7/7 | 8/13 | **15/20** | HO2, HO7, HO9, HO10, HO11 |
+| `adapters_q38_9b_r2` (Qwen3.8-9B, learning rate 5e-5) | 7/7 | 12/13 | **19/20** | HO9 |
+| `adapters_q38_9b_r3` (live; r2 + LoRA dropout 0.05) | 7/7 | 13/13 | **20/20** | none (iteration-600 checkpoint 19/20: HO9) |
 
-v2's Flink answers fail to parse (`WATERMARK` inside `CREATE VIEW`), and its PySpark answers reference columns that Kafka never provides. v3 turns stream-to-stream prompts without time columns into stream-to-static joins or invents time columns. v4 fixes most of those but corrupts an unfamiliar column name. v5 fixes both, and v6 also follows requirements written in informal wording. v7 (served by the web app since 2026-11-30) is trained on `data_v7`, which varies the stream-join SELECT, and fixes HO9. On the same data, the larger Qwen3.5-9B and the community Qwen3.8-9B distill (`empero-ai/Qwen3.8-9B-Distill`) did not beat it. Held-out names and phrases (such as `kwh`, `meter_id`, `customer_profiles`, "consumed from Kafka") are kept out of the training data so these cases stay unseen.
+v2's Flink answers fail to parse (`WATERMARK` inside `CREATE VIEW`), and its PySpark answers reference columns that Kafka never provides. v3 turns stream-to-stream prompts without time columns into stream-to-static joins or invents time columns. v4 fixes most of those but corrupts an unfamiliar column name. v5 fixes both, and v6 also follows requirements written in informal wording. v7 (served by the web app since 2026-11-30) is trained on `data_v7`, which varies the stream-join SELECT, and fixes HO9. On the same data, the larger Qwen3.5-9B and the community Qwen3.8-9B distill (`empero-ai/Qwen3.8-9B-Distill`) did not beat it with the 7B's settings. Three tuning rounds on the Qwen3.8-9B distill (one change each) reached 20/20 with a halved learning rate plus LoRA dropout 0.05; that model (r3) is served since 2026-11-30 22:31. Held-out names and phrases (such as `kwh`, `meter_id`, `customer_profiles`, "consumed from Kafka") are kept out of the training data so these cases stay unseen.
 
 `benchmark_report.md` is the older keyword-only report for v2. It shows 6/6 because it only checked that keywords appeared, while none of that code actually runs.
 
 ## Deployment & Serving
 
-The model is served by **[oMLX](https://github.com/jundot/omlx)** on a Mac mini M6 (32 GB): the 4-bit base model with the LoRA adapter applied **unmerged**, the same math as `mlx_lm` training and benchmarking. No merge, GGUF or quantization step is needed. Each served model is an alias (`b2s-v7`, live) registered with `webapp/macmini/omlx_settings.py`. A new adapter is deployed with `webapp/macmini/deploy_model.sh`, which registers it, benchmarks it through the oMLX API and then switches the web app. See "Serving" and "Retraining workflow" in `CLAUDE.md`.
+The model is served by **[oMLX](https://github.com/jundot/omlx)** on a Mac mini M6 (32 GB): the 4-bit base model with the LoRA adapter applied **unmerged**, the same math as `mlx_lm` training and benchmarking. No merge, GGUF or quantization step is needed. Each served model is an alias (`b2s-q38-r3`, live) registered with `webapp/macmini/omlx_settings.py`. A new adapter is deployed with `webapp/macmini/deploy_model.sh`, which registers it, benchmarks it through the oMLX API and then switches the web app. See "Serving" and "Retraining workflow" in `CLAUDE.md`.
 
 From 2026-10-05 to 2026-11-30 the model was served as GGUF Q8_0 through Ollama on an Ubuntu CPU server (2.4 tok/s). That procedure is in git history.
 
@@ -200,7 +210,7 @@ A private web UI for the live model. It runs on the Mac mini behind a Cloudflare
 ```text
 Browser ──> Cloudflare Access (email OTP) ──> Tunnel batch2stream ──> Mac mini 127.0.0.1:8100  FastAPI (UI + /api)
                                                                                 │
-                                                                                └──> 127.0.0.1:8080  oMLX  b2s-v7 (4-bit base + adapters_7b_v7)
+                                                                                └──> 127.0.0.1:8080  oMLX  b2s-q38-r3 (4-bit base + adapters_q38_9b_r3)
 ```
 
 | File | Purpose |

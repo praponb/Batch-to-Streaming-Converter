@@ -1,0 +1,39 @@
+# QLoRA config for adapters_q35_9b_v7: Qwen3.5-9B trained from scratch on data_v7, same settings as
+# lora_config_7b_v7.yaml so the two bases compare fairly.
+#   mlx_lm.lora --config lora_config_q35_9b_v7.yaml   (or webapp/macmini/train_q35_v7.sh)
+# Thinking: mlx_lm renders each answer as "<think>\n\n</think>\n\n" + answer, which matches serving with
+# enable_thinking=false exactly (checked 2026-11-30). The prompt mask stops a few tokens short of that
+# empty think block, so it is trained too, which only teaches the model to keep it empty.
+# num_layers 16 = the last 16 of 32 layers (v6/v7: 16 of 28); LoRA goes on every linear layer there,
+# including the Gated DeltaNet (linear attention) projections.
+model: /Users/praponb/mlx-models/Qwen3.8-9B-Distill-MLX-4bit
+train: true
+data: ./data_v7
+adapter_path: ./adapters_q38_9b_r3
+fine_tune_type: lora
+
+batch_size: 1
+iters: 800
+max_seq_length: 1536
+grad_checkpoint: true
+# Train only on the assistant's answer, not the system/user prompt
+mask_prompt: true
+
+num_layers: 16
+lora_parameters:
+  rank: 16
+  dropout: 0.05
+  scale: 20.0
+
+learning_rate: 5.0e-5
+lr_schedule:
+  name: cosine_decay
+  warmup: 50
+  warmup_init: 1.0e-6
+  arguments: [5.0e-5, 800, 5.0e-6]
+
+steps_per_report: 10
+steps_per_eval: 100
+val_batches: 25
+save_every: 200
+seed: 42

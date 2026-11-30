@@ -1,0 +1,51 @@
+{
+    "adapter_path": "./adapters_q38_9b_r1",
+    "batch_size": 1,
+    "clear_cache_threshold": 0,
+    "config": "lora_config_q38_9b_r1.yaml",
+    "data": "./data_v7",
+    "fine_tune_type": "lora",
+    "grad_accumulation_steps": 1,
+    "grad_checkpoint": true,
+    "iters": 800,
+    "learning_rate": 0.0001,
+    "lora_parameters": {
+        "rank": 16,
+        "dropout": 0.0,
+        "scale": 20.0
+    },
+    "lr_schedule": {
+        "name": "cosine_decay",
+        "warmup": 50,
+        "warmup_init": 1e-06,
+        "arguments": [
+            0.0001,
+            800,
+            1e-05
+        ]
+    },
+    "mask_prompt": true,
+    "max_seq_length": 1536,
+    "model": "/Users/praponb/mlx-models/Qwen3.8-9B-Distill-MLX-4bit",
+    "num_layers": 32,
+    "optimizer": "adam",
+    "optimizer_config": {
+        "adam": {},
+        "adamw": {},
+        "muon": {},
+        "sgd": {},
+        "adafactor": {}
+    },
+    "project_name": null,
+    "report_to": null,
+    "resume_adapter_file": null,
+    "save_every": 200,
+    "seed": 42,
+    "steps_per_eval": 100,
+    "steps_per_report": 10,
+    "test": false,
+    "test_batches": 500,
+    "train": true,
+    "trust_remote_code": false,
+    "val_batches": 25
+}

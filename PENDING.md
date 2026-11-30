@@ -1,6 +1,6 @@
 # Pending items
 
-Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini with oMLX** (cutover at 08:34 Bangkok). Phase 4 is done: **v7 is live** (`b2s-v7`, 20/20) since 16:09. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
+Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini with oMLX** (cutover at 08:34 Bangkok). Phase 4 is done. **The Qwen3.8-9B distill r3 adapter is live** (`b2s-q38-r3`, 20/20) since 22:31; v7 (`b2s-v7`, 20/20, live 16:09–22:31) is pinned for rollback. Migration details are in [`macmini-m6-migration.md`](macmini-m6-migration.md), scripts in [`webapp/macmini/`](webapp/macmini/README.md), and history in [`WORKLOG.md`](WORKLOG.md).
 
 ## ⚠️ GPU slowdown on the Mac mini (found 2026-11-30 09:20)
 0. [x] **Fixed by the 09:39 reboot:** matmul back to 19.3 TFLOPS and serving at 35 tok/s. Cause unknown (a GPU state since the 07:58 reboot, or heat). Before long jobs, run `gpu_probe_mm.py` (about 19 TFLOPS is healthy). Original finding: the GPU ran several times slower than it should (matmul 2.4 TFLOPS; serving 5.4 tok/s, down from 35; training down from about 170 to 30 tok/s). Phase 4 was stopped at 09:23 and the site is back on v6. A probe logs GPU speed every 5 min to `~/b2s-gpu-probe.log` on the mini. Next: check the mini's ventilation and temperature, reboot (needs the FileVault unlock), re-run `gpu_probe_mm.py`, then restart Phase 4 with `zsh -o no_bg_nice`.
@@ -8,9 +8,10 @@ Status as of 2026-11-30. **batch2stream.praponb.com is served from the Mac mini 
 ## Training on the Mac mini (Phase 4, done 2026-11-30 16:09)
 1. [x] `train_all.sh` (12:08–14:28): v6 reproduction 19/20, **v7 20/20** (iteration 600 also 20/20), Qwen3.5-9B 19/20. Then `train_q38_9b_v7.sh` (14:28–16:04): community Qwen3.8-9B distill 18/20. Qwen3.8-27B can't be trained on 32 GB. Details in `WORKLOG.md`.
 2. [x] v7 passed the gate in-process and through oMLX (20/20), went live at 16:09, and the 7 web examples are 7/7 valid. Release `v7` published.
+2b. [x] Three Qwen3.8-9B tuning rounds (16:35–22:24, `train_q38_round.sh`): r1 15/20, r2 19/20, **r3 20/20** (in-process and through oMLX), 7/7 web examples; live as `b2s-q38-r3` at 22:31. `b2s-v6` unpinned. Release `q38-r3` published.
 3. [x] M6 timings recorded in `CLAUDE.md`.
-3a. [ ] **About 2026-12-07:** if v7 has had no problems, unpin `b2s-v6` (or remove it with `omlx_settings.py remove --alias b2s-v6` while oMLX is stopped) to free about 4.5 GB.
-3b. [ ] Optional: free disk from the losing candidates: `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit` (4.7 GB), the HF cache copy of `empero-ai/Qwen3.8-9B-Distill` (18 GB) and `mlx-community/Qwen3.5-9B-MLX-4bit`, plus the `adapters_q35_9b_v7` / `adapters_q38_9b_v7` checkpoints.
+3a. [ ] **About 2026-12-07:** if r3 has had no problems, decide whether to keep `b2s-v7` pinned (rollback) or unpin it. Keep **at most two pinned models**: the oMLX prefill ceiling is 14 GB, and three pinned (13.55 GB) made it reject every prompt. `b2s-v6` can be removed (`omlx_settings.py remove --alias b2s-v6` while oMLX is stopped).
+3b. [ ] Optional: free disk from the losing candidates: the HF cache copy of `empero-ai/Qwen3.8-9B-Distill` (18 GB, only needed to re-convert) and `mlx-community/Qwen3.5-9B-MLX-4bit`, plus the `adapters_q35_9b_v7`, `adapters_q38_9b_v7`, `adapters_q38_9b_r1`, `adapters_q38_9b_r2` checkpoints. **Keep `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit`: it is the live base model.**
 
 ## Boot without login (done 2026-11-30 09:52)
 - [x] batch2stream runs as LaunchDaemons (`install_daemons.sh`, `b2s_service.sh`), because the SSH unlock doesn't log in.
