@@ -1,0 +1,189 @@
+model stopped (the site is offline)
+the site is offline until this script ends
+ROUND v8: iters: 1000 num_layers: 16  rank: 16 learning_rate: 5.0e-5  arguments: [5.0e-5, 1000, 5.0e-6] seed: 42 
+STAGE smoke 08:04
+    20    0.339 ▼       49      6.3k
+STAGE train ./adapters_q38_9b_v8 08:07
+STAGE bench core ./adapters_q38_9b_v8 09:56
+[gen] ID1   231 tok    8.0s  Flink tumbling window
+[gen] ID2   250 tok    8.6s  Flink hopping window
+[gen] ID3   241 tok    8.3s  Flink deduplication
+[gen] ID4   371 tok   12.7s  Flink temporal join
+[gen] ID5   341 tok   11.7s  PySpark window aggregation
+[gen] ID6   489 tok   16.7s  PySpark stream-stream join
+[gen] ID7   336 tok   11.5s  PySpark stream-static join
+[gen] HO1   231 tok    8.0s  Flink tumble, loose prompt, no watermark
+[gen] HO2   250 tok    8.6s  Flink hop, new table, unseen intervals
+[gen] HO3   230 tok    8.0s  Flink dedup, new table
+[gen] HO4   384 tok   13.1s  Flink temporal join, new tables
+[gen] HO5   354 tok   12.1s  PySpark window, lowercase one-line SQL
+[gen] HO6   504 tok   17.3s  PySpark stream-stream, new tables + gap
+[gen] HO7   525 tok   17.9s  PySpark stream-stream, no time columns given
+[gen] HO9   521 tok   17.8s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  538 tok   18.4s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  394 tok   13.5s  Flink temporal join, no time columns
+[gen] HO12  526 tok   17.9s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  233 tok    8.0s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   334 tok   11.4s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[PASS] HO9  valid=True  checks=4/4  
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[PASS] HO12 valid=True  checks=5/5  
+[PASS] HO13 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 20/20  -> benchmark_report_q38_9b_v8.md
+STAGE bench core ./ckpt_eval/q38_9b_v8_800 10:01
+[gen] ID1   231 tok    8.0s  Flink tumbling window
+[gen] ID2   250 tok    8.6s  Flink hopping window
+[gen] ID3   241 tok    8.2s  Flink deduplication
+[gen] ID4   371 tok   12.6s  Flink temporal join
+[gen] ID5   341 tok   11.6s  PySpark window aggregation
+[gen] ID6   489 tok   16.5s  PySpark stream-stream join
+[gen] ID7   336 tok   11.4s  PySpark stream-static join
+[gen] HO1   231 tok    7.9s  Flink tumble, loose prompt, no watermark
+[gen] HO2   250 tok    8.6s  Flink hop, new table, unseen intervals
+[gen] HO3   230 tok    8.0s  Flink dedup, new table
+[gen] HO4   384 tok   13.1s  Flink temporal join, new tables
+[gen] HO5   354 tok   12.1s  PySpark window, lowercase one-line SQL
+[gen] HO6   504 tok   17.2s  PySpark stream-stream, new tables + gap
+[gen] HO7   525 tok   17.9s  PySpark stream-stream, no time columns given
+[gen] HO9   521 tok   17.8s  PySpark stream-stream, profile-like table, no time columns
+[gen] HO10  538 tok   18.4s  PySpark stream-stream, 'lookup table' wording, no time columns
+[gen] HO11  394 tok   13.5s  Flink temporal join, no time columns
+[gen] HO12  542 tok   18.5s  PySpark stream-stream, informal wording, no time columns
+[gen] HO13  233 tok    8.1s  Flink tumble, informal wording, no 'Batch SQL' header
+[gen] HO8   334 tok   11.5s  PySpark stream-static LEFT JOIN, new tables
+[PASS] ID1  valid=True  checks=2/2  
+[PASS] ID2  valid=True  checks=2/2  
+[PASS] ID3  valid=True  checks=2/2  
+[PASS] ID4  valid=True  checks=2/2  
+[PASS] ID5  valid=True  checks=3/3  
+[PASS] ID6  valid=True  checks=5/5  
+[PASS] ID7  valid=True  checks=2/2  
+[PASS] HO1  valid=True  checks=2/2  
+[PASS] HO2  valid=True  checks=2/2  
+[PASS] HO3  valid=True  checks=2/2  
+[PASS] HO4  valid=True  checks=2/2  
+[PASS] HO5  valid=True  checks=2/2  
+[PASS] HO6  valid=True  checks=4/4  
+[PASS] HO7  valid=True  checks=4/4  
+[PASS] HO9  valid=True  checks=4/4  
+[PASS] HO10 valid=True  checks=5/5  
+[PASS] HO11 valid=True  checks=2/2  
+[FAIL] HO12 valid=True  checks=4/5  
+[PASS] HO13 valid=True  checks=2/2  
+[PASS] HO8  valid=True  checks=2/2  
+
+Score: 19/20  -> ckpt_eval/report_q38_9b_v8_800.md
+STAGE bench np ./adapters_q38_9b_v8 10:06
+[gen] NF1   243 tok    8.3s  Flink session window
+[gen] NF2   271 tok    9.3s  Flink window Top-N
+[gen] NF3   256 tok    8.8s  Flink tumble + HAVING
+[gen] NF4   243 tok    8.3s  Flink tumble + CASE WHEN
+[gen] NF5   241 tok    8.2s  Flink tumble + COUNT(DISTINCT)
+[gen] NF6   357 tok   12.1s  Flink interval join (stream-stream)
+[gen] NF7   287 tok    9.8s  Flink CTE with business filter
+[gen] NF8   211 tok    7.3s  Flink non-windowed running aggregation
+[gen] NF9   560 tok   19.0s  Flink temporal join, two dimensions
+[gen] NF10  391 tok   13.4s  Flink LEFT temporal join
+[gen] NF11  294 tok   10.1s  Flink tumble, 2 group keys + filter, lowercase loose
+[gen] NS1   350 tok   12.0s  PySpark session window
+[gen] NS2   350 tok   12.0s  PySpark sliding window
+[gen] NS3   307 tok   10.5s  PySpark dedup with watermark
+[gen] NS4   416 tok   14.3s  PySpark tumble + HAVING
+[gen] NS5   356 tok   12.2s  PySpark COUNT(DISTINCT) in a stream
+[gen] NS6   395 tok   13.5s  PySpark stream-static, two dimensions
+[gen] NS7   371 tok   12.7s  PySpark tumble + CASE WHEN
+[gen] NS8   540 tok   18.5s  PySpark stream-stream LEFT OUTER join
+[gen] NS9   398 tok   13.7s  PySpark tumble, 2 group keys + filter
+[PASS] NF1  valid=True  checks=5/5  
+[PASS] NF2  valid=True  checks=4/4  
+[PASS] NF3  valid=True  checks=3/3  
+[PASS] NF4  valid=True  checks=3/3  
+[PASS] NF5  valid=True  checks=2/2  
+[FAIL] NF6  valid=False checks=3/4  : org.apache.flink.table.api.ValidationException: Temporal Table Join requires primary key in versioned table, but no primary key can be found. The physical plan is:  [statement: SELEC
+[PASS] NF7  valid=True  checks=4/4  
+[PASS] NF8  valid=True  checks=7/7  
+[PASS] NF9  valid=True  checks=4/4  
+[PASS] NF10 valid=True  checks=2/2  
+[PASS] NF11 valid=True  checks=4/4  
+[PASS] NS1  valid=True  checks=2/2  
+[PASS] NS2  valid=True  checks=2/2  
+[PASS] NS3  valid=True  checks=2/2  
+[FAIL] NS4  valid=False checks=2/2  '(' was never closed (<generated>, line 19)
+[FAIL] NS5  valid=False checks=1/2  Distinct aggregations are not supported on streaming DataFrames/Datasets. Consider using approx_count_distinct() instead.;
+[PASS] NS6  valid=True  checks=2/2  
+[PASS] NS7  valid=True  checks=3/3  
+[PASS] NS8  valid=True  checks=5/5  
+[PASS] NS9  valid=True  checks=3/3  
+
+Score: 17/20  -> benchmark_report_np_q38_9b_v8.md
+STAGE bench np ./ckpt_eval/q38_9b_v8_800 10:10
+[gen] NF1   243 tok    8.3s  Flink session window
+[gen] NF2   271 tok    9.3s  Flink window Top-N
+[gen] NF3   256 tok    8.8s  Flink tumble + HAVING
+[gen] NF4   243 tok    8.4s  Flink tumble + CASE WHEN
+[gen] NF5   241 tok    8.4s  Flink tumble + COUNT(DISTINCT)
+[gen] NF6   357 tok   12.4s  Flink interval join (stream-stream)
+[gen] NF7   287 tok    9.9s  Flink CTE with business filter
+[gen] NF8   211 tok    7.3s  Flink non-windowed running aggregation
+[gen] NF9   548 tok   18.7s  Flink temporal join, two dimensions
+[gen] NF10  391 tok   13.4s  Flink LEFT temporal join
+[gen] NF11  273 tok    9.4s  Flink tumble, 2 group keys + filter, lowercase loose
+[gen] NS1   350 tok   12.0s  PySpark session window
+[gen] NS2   350 tok   12.0s  PySpark sliding window
+[gen] NS3   307 tok   10.6s  PySpark dedup with watermark
+[gen] NS4   387 tok   13.3s  PySpark tumble + HAVING
+[gen] NS5   356 tok   12.2s  PySpark COUNT(DISTINCT) in a stream
+[gen] NS6   395 tok   13.5s  PySpark stream-static, two dimensions
+[gen] NS7   371 tok   12.8s  PySpark tumble + CASE WHEN
+[gen] NS8   540 tok   18.5s  PySpark stream-stream LEFT OUTER join
+[gen] NS9   398 tok   13.7s  PySpark tumble, 2 group keys + filter
+[PASS] NF1  valid=True  checks=5/5  
+[PASS] NF2  valid=True  checks=4/4  
+[PASS] NF3  valid=True  checks=3/3  
+[PASS] NF4  valid=True  checks=3/3  
+[PASS] NF5  valid=True  checks=2/2  
+[FAIL] NF6  valid=False checks=3/4  : org.apache.flink.table.api.ValidationException: Temporal Table Join requires primary key in versioned table, but no primary key can be found. The physical plan is:  [statement: SELEC
+[PASS] NF7  valid=True  checks=4/4  
+[PASS] NF8  valid=True  checks=7/7  
+[PASS] NF9  valid=True  checks=4/4  
+[PASS] NF10 valid=True  checks=2/2  
+[PASS] NF11 valid=True  checks=4/4  
+[PASS] NS1  valid=True  checks=2/2  
+[PASS] NS2  valid=True  checks=2/2  
+[PASS] NS3  valid=True  checks=2/2  
+[PASS] NS4  valid=True  checks=2/2  
+[FAIL] NS5  valid=False checks=1/2  Distinct aggregations are not supported on streaming DataFrames/Datasets. Consider using approx_count_distinct() instead.;
+[PASS] NS6  valid=True  checks=2/2  
+[PASS] NS7  valid=True  checks=3/3  
+[PASS] NS8  valid=True  checks=5/5  
+[PASS] NS9  valid=True  checks=3/3  
+
+Score: 18/20  -> ckpt_eval/report_np_q38_9b_v8_800.md
+
+== Summary (live: q38 r3, core 20/20, np 3/20)
+benchmark_report_q38_9b_r3.md                    20/20 (100%) fails: 
+benchmark_report_np_q38_r3_omlx.md               3/20 (15%)   fails: NF1 NF2 NF3 NF6 NF7 NF8 NF9 NF11 NS1 NS2 NS3 NS4 NS5 NS6 NS7 NS8 NS9 
+benchmark_report_q38_9b_v8.md                    20/20 (100%) fails: 
+ckpt_eval/report_q38_9b_v8_800.md                19/20 (95%)  fails: HO12 
+benchmark_report_np_q38_9b_v8.md                 17/20 (85%)  fails: NF6 NS4 NS5 
+ckpt_eval/report_np_q38_9b_v8_800.md             18/20 (90%)  fails: NF6 NS5 
+PIPELINE DONE v8 10:15
+model up
+model back 10:15

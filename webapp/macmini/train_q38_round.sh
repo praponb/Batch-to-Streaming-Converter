@@ -2,6 +2,7 @@
 # รอบเทรน Qwen3.8-9B distill ทีละรอบ (เริ่มจากศูนย์ทุกรอบ เปลี่ยน setting ทีละอย่าง)
 #   ./webapp/macmini/train_q38_round.sh r1      -> lora_config_q38_9b_r1.yaml, adapters_q38_9b_r1,
 #                                                 benchmark_report_q38_9b_r1.md, ckpt_eval/report_q38_9b_r1_<iters-200>.md
+#                                                 + the new-pattern suite: benchmark_report_np_q38_9b_r1.md, ckpt_eval/report_np_q38_9b_r1_<iters-200>.md
 # ต้องมี ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit ก่อน (สร้างโดย train_q38_9b_v7.sh)
 # รันแบบ detached ให้ site offline:
 #   zsh -o no_bg_nice -c 'UNLOAD_MODEL=1 nohup ./webapp/macmini/train_q38_round.sh r1 > train_q38_9b_r1_all.log 2>&1 &'
@@ -21,11 +22,12 @@ CKPT=$(printf '%07d' $(( ITERS - 200 )))
 fail() { echo "PIPELINE FAILED $1 $(date +%H:%M)"; exit 1; }
 fails() { grep -E '^\| .*❌ FAIL' $1 | cut -d'|' -f2 | tr -d ' ' | tr '\n' ' '; }
 score() { grep -oE '[0-9]+/[0-9]+ \([0-9]+%\)' $1 | head -1; }
-bench() {
+bench() {  # bench <adapter> <report> [suite]
+  local suite=${3:-core}
   if [[ -f $2 ]]; then echo "skip bench: $2 exists"; return; fi
-  echo "STAGE bench $1 $(date +%H:%M)"
-  .venv/bin/python benchmark.py --model $BASE --no-thinking --adapter $1 --report $2 2>&1 | grep -v Warning
-  (( pipestatus[1] == 0 )) || fail "bench $1"
+  echo "STAGE bench $suite $1 $(date +%H:%M)"
+  .venv/bin/python benchmark.py --suite $suite --model $BASE --no-thinking --adapter $1 --report $2 2>&1 | grep -v Warning
+  (( pipestatus[1] == 0 )) || fail "bench $suite $1"
 }
 
 if [[ ${UNLOAD_MODEL:-0} == 1 ]]; then
@@ -55,10 +57,14 @@ C=ckpt_eval/q38_9b_${TAG}_$(( ITERS - 200 ))
 mkdir -p $C && cp $ADAPTER/adapter_config.json $C/ && cp $ADAPTER/${CKPT}_adapters.safetensors $C/adapters.safetensors \
   || fail "copy checkpoint $(( ITERS - 200 ))"
 bench ./$C ckpt_eval/report_q38_9b_${TAG}_$(( ITERS - 200 )).md
+bench $ADAPTER benchmark_report_np_q38_9b_$TAG.md np
+bench ./$C ckpt_eval/report_np_q38_9b_${TAG}_$(( ITERS - 200 )).md np
 
 echo
-echo "== Summary (live: v7 20/20)"
-for r in benchmark_report_v7.md benchmark_report_q38_9b_v7.md benchmark_report_q38_9b_r*.md ckpt_eval/report_q38_9b_r*.md; do
-  [[ -f $r ]] && printf '%-40s %-12s fails: %s\n' $r "$(score $r)" "$(fails $r)"
+echo "== Summary (live: q38 r3, core 20/20, np 3/20)"
+for r in benchmark_report_q38_9b_r3.md benchmark_report_np_q38_r3_omlx.md \
+         benchmark_report_q38_9b_$TAG.md ckpt_eval/report_q38_9b_${TAG}_$(( ITERS - 200 )).md \
+         benchmark_report_np_q38_9b_$TAG.md ckpt_eval/report_np_q38_9b_${TAG}_$(( ITERS - 200 )).md; do
+  [[ -f $r ]] && printf '%-48s %-12s fails: %s\n' $r "$(score $r)" "$(fails $r)"
 done
 echo "PIPELINE DONE $TAG $(date +%H:%M)"
