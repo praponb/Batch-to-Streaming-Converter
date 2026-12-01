@@ -43,7 +43,7 @@ The project was removed from the MacBook on 2026-11-30 (decision D5 changed from
 | Machine | Role | Notes |
 |---|---|---|
 | Mac mini M6, 32 GB, macOS 27 (`b2s-mini`, 192.168.1.50) | Serving + training | Also runs the user's **sql2pyspark** and **metalsql** sites (Ollama `sql2pyspark:*`, LaunchDaemons `com.praponb.{ollama,sql2pyspark,metalsql,cloudflared-sql2pyspark,cloudflared-metalsql}`). **Never touch those.** FileVault is on: after a reboot, unlock with `ssh b2s-mini-unlock` from the MacBook. That does **not** log `praponb` in, which is why batch2stream runs as LaunchDaemons. |
-| MacBook Air M2, 16 GB | Former dev/training machine | SSH to LAN hosts needs `ProxyCommand nc %h %p` (macOS quirk). Its tunnel daemon `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` must stay **unloaded**. |
+| MacBook Air M2, 16 GB | Former dev/training machine | SSH to LAN hosts needs `ProxyCommand nc %h %p` (macOS quirk). Its old tunnel daemon (`/Library/LaunchDaemons/com.cloudflare.cloudflared.plist`) was deleted on 2026-12-01; no cloudflare daemon is left on it. The mini can't SSH to it. |
 | Ubuntu server (`prapon@192.168.1.49`) | inventory, other projects (no batch2stream since 2026-12-01) | Its `cloudflared.service` is the inventory tunnel: never edit it for batch2stream. |
 
 `sudo` needs the user's password on every machine. Bundle sudo steps into one script per machine; the user runs it in their own Terminal, and Claude verifies over SSH.
