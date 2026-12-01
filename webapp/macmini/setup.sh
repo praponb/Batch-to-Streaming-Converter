@@ -1,18 +1,19 @@
 #!/bin/zsh
-# Phase 1 — ติดตั้ง batch2stream บน Mac mini (ยังไม่เปิด tunnel, เว็บยังเสิร์ฟจาก Ubuntu) — รันซ้ำได้
-# ทำผ่าน terminal ทั้งหมด (ssh จาก MacBook) ดูขั้นตอนเต็มใน macmini-m6-migration.md Phase 1; ก่อนรัน:
-#   1. ติดตั้ง Homebrew แล้ว brew install gh
-#   2. จาก MacBook: gh auth token | ssh b2s-mini '/opt/homebrew/bin/gh auth login --with-token'
-#   3. gh repo clone praponb/Batch-to-Streaming-Converter ~/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx -- -b b_pbv_main
+# ติดตั้ง batch2stream (v8) บน Mac mini ใหม่ทั้งหมด — รันซ้ำได้ (ข้ามขั้นที่ทำแล้ว)
+# ก่อนรัน:
+#   1. ติดตั้ง Homebrew แล้ว brew install gh; gh auth login
+#   2. gh repo clone praponb/Batch-to-Streaming-Converter ~/GitHub/Batch-to-Streaming-Converter
 #      (ใช้ user praponb และ path นี้ เพราะ plist ใน webapp/launchd/ อ้าง path นี้ตรง ๆ)
-#   4. จาก MacBook: rsync -a ~/b2s-macmini-transfer/ b2s-mini:b2s-macmini-transfer/   (ห้ามผ่าน git/cloud)
+#   3. credentials ของ tunnel batch2stream (<tunnel-id>.json) ต้องอยู่ใน ~/.cloudflared/ (ห้ามผ่าน git/cloud)
+# ถ้าต้องการแค่ .venv-validate (สำหรับ benchmark/validate_streaming.py) ให้ดูขั้น 3 แล้วรันเฉพาะส่วนนั้น
 # ไม่ต้อง sudo ทั้งสคริปต์ (pmset จะถาม sudo เอง)
 set -euo pipefail
 REPO=/Users/praponb/GitHub/Batch-to-Streaming-Converter/batch2streaming-mlx
-XFER=$HOME/b2s-macmini-transfer
-BASE=mlx-community/Qwen2.5-Coder-7B-Instruct-4bit
-BASE_Q35=mlx-community/Qwen3.5-9B-MLX-4bit
-ZIP_SHA=07f12cea2cba728cfc8cf47d7497bb79193ade0096b0da478a8cc10b17c6dc72
+BASE=$HOME/mlx-models/Qwen3.8-9B-Distill-MLX-4bit
+BASE_SRC=empero-ai/Qwen3.8-9B-Distill
+ADAPTER=adapters_q38_9b_v8
+ZIP_SHA=27f17bdb7be5a633f8be613080bb998cbc93e2e573f2163673c513f6a526aaf7
+ALIAS=b2s-q38-v8
 # oMLX: wheel จาก GitHub Release มี native kernels (Qwen 3.5 ต้องใช้) build มาแล้ว — ไม่ต้องมี Xcode
 # อัปเกรด: เปลี่ยน 3 ค่านี้ (sha256 ดูจาก: gh api repos/jundot/omlx/releases/tags/vX --jq '.assets[]|[.name,.digest]')
 OMLX_VER=0.8.4
@@ -20,7 +21,6 @@ OMLX_WHL=omlx-0.8.4-cp313-cp313-macosx_15_0_universal2.whl
 OMLX_SHA=42d5f45c21368d2d1edd5aa843407d545a4188f98dd601284dfe0edca768c230
 
 [[ -d $REPO/.git ]] || { echo "repo ต้องอยู่ที่ $REPO"; exit 1; }
-[[ -d $XFER/cloudflared ]] || { echo "ไม่พบ $XFER/cloudflared (รัน prepare_transfer.sh บน M2 แล้ว rsync มาก่อน)"; exit 1; }
 cd $REPO
 
 echo "== 1) Homebrew packages"
@@ -61,32 +61,35 @@ for flag in --model-dir --headless --max-concurrent-requests --memory-guard-gb -
   .venv-omlx/bin/omlx serve --help | grep -q -- $flag || { echo "omlx serve ไม่มี $flag — แก้ webapp/run_model.sh"; exit 1; }
 done
 
-echo "== 5) adapters_7b_v6 จาก GitHub Release v6"
-if [[ ! -f adapters_7b_v6/adapters.safetensors ]]; then
+echo "== 5) $ADAPTER จาก GitHub Release q38-v8"
+if [[ ! -f $ADAPTER/adapters.safetensors ]]; then
   T=$(mktemp -d)
-  gh release download v6 -R praponb/Batch-to-Streaming-Converter -p adapters_7b_v6.zip -D $T
-  echo "$ZIP_SHA  $T/adapters_7b_v6.zip" | shasum -a 256 -c
-  unzip -q $T/adapters_7b_v6.zip -d $T/x
+  gh release download q38-v8 -R praponb/Batch-to-Streaming-Converter -p $ADAPTER.zip -D $T
+  echo "$ZIP_SHA  $T/$ADAPTER.zip" | shasum -a 256 -c
+  unzip -q $T/$ADAPTER.zip -d $T/x
   SRC=$(dirname "$(find $T/x -name adapters.safetensors -not -path '*/__MACOSX/*' | head -1)")
-  mkdir -p adapters_7b_v6 && cp $SRC/* adapters_7b_v6/
+  mkdir -p $ADAPTER && cp $SRC/adapters.safetensors $SRC/adapter_config.json $ADAPTER/
   rm -rf $T
 fi
 
-echo "== 6) base models: $BASE (~4 GB), $BASE_Q35 (~6 GB, สำหรับเทรน Qwen 3.5)"
-.venv/bin/hf download $BASE > /dev/null
-.venv/bin/hf download $BASE_Q35 > /dev/null
+echo "== 6) base model: $BASE (แปลง $BASE_SRC เป็น 4-bit; โหลด bf16 ~19 GB ครั้งเดียว ลบ cache ได้หลังแปลง)"
+if [[ ! -f $BASE/config.json ]]; then
+  mkdir -p ${BASE:h}
+  .venv/bin/mlx_lm.convert --hf-path $BASE_SRC --mlx-path $BASE -q --q-bits 4 --q-group-size 64
+  echo "แปลงเสร็จ: ลบต้นฉบับ bf16 ได้ด้วย  .venv/bin/hf cache rm model/$BASE_SRC  (ห้าม hf cache prune)"
+fi
 
-echo "== 7) ของจาก M2: credentials ของ tunnel + adapter รุ่นเก่า/checkpoint"
-mkdir -p ~/.cloudflared && chmod 700 ~/.cloudflared
-install -m 600 $XFER/cloudflared/* ~/.cloudflared/
-if [[ -d $XFER/extras ]]; then rsync -a $XFER/extras/ ./; fi
+echo "== 7) โมเดลที่ oMLX เสิร์ฟ: $ALIAS = $BASE + $ADAPTER (thinking off, pin ไว้ให้โหลดตั้งแต่ start)"
+.venv/bin/python webapp/macmini/omlx_settings.py list | grep -q "^$ALIAS " \
+  || HF_HUB_OFFLINE=1 .venv/bin/python webapp/macmini/omlx_settings.py add --base $BASE --adapter ./$ADAPTER --alias $ALIAS --pin --no-thinking
+grep -q "^B2S_MODEL_NAME=$ALIAS\$" webapp/serving.env || echo "หมายเหตุ: webapp/serving.env ไม่ได้ชี้ไปที่ $ALIAS"
 
-echo "== 8) โมเดลที่ oMLX เสิร์ฟ: b2s-v6 = $BASE + adapters_7b_v6 (pin ไว้ให้โหลดตั้งแต่ start)"
-HF_HUB_OFFLINE=1 .venv/bin/python webapp/macmini/omlx_settings.py add --base $BASE --adapter ./adapters_7b_v6 --alias b2s-v6 --pin
-grep -q '^B2S_MODEL_NAME=b2s-v6$' webapp/serving.env || echo "หมายเหตุ: webapp/serving.env ไม่ได้ชี้ไปที่ b2s-v6"
+echo "== 8) tunnel credentials"
+ls ~/.cloudflared/*.json >/dev/null 2>&1 || echo "หมายเหตุ: ยังไม่มี credentials ของ tunnel ใน ~/.cloudflared/"
 
-echo "== 9) model (oMLX) + web เป็น LaunchDaemons (start ตอนปลดล็อก FileVault โดยไม่ต้อง login): รันแยกด้วย sudo ตอน Phase 2"
-echo "   sudo ./webapp/macmini/install_daemons.sh"
+echo "== 9) model (oMLX) + web + tunnel เป็น LaunchDaemons (start ตอนปลดล็อก FileVault โดยไม่ต้อง login): รันแยกด้วย sudo"
+echo "   sudo ./webapp/macmini/install_daemons.sh   (+ tunnel: webapp/macmini/com.praponb.cloudflared-batch2stream.plist,"
+echo "   config webapp/macmini/cloudflared-batch2stream.yml -> /etc/cloudflared-batch2stream/config.yml)"
 
 echo "== 10) ไม่ sleep, เปิดเครื่องเองหลังไฟดับ"
 sudo pmset -a sleep 0 disksleep 0 powernap 0 autorestart 1 womp 1
@@ -94,8 +97,9 @@ pmset -g | grep -E ' (sleep|autorestart|womp) '
 
 cat <<'EOF'
 
-เสร็จ Phase 1 — ต่อด้วย Phase 2 (ดู macmini-m6-migration.md):
+เสร็จ — ต่อด้วย:
   sudo ./webapp/macmini/install_daemons.sh
-  .venv/bin/python benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-v6 --no-thinking --report benchmark_report_v6_omlx.md
-  ต้องได้ 19/20 และพลาดแค่ HO9 ก่อนจะรัน cutover.sh
+  ./webapp/macmini/b2s_service.sh status
+  .venv/bin/python benchmark.py --api-url http://127.0.0.1:8080 --api-model b2s-q38-v8 --no-thinking --report benchmark_report_q38_9b_v8_omlx.md
+  ต้องได้ 20/20 (เท่ากับ report ใน repo) ก่อนเปิด tunnel
 EOF

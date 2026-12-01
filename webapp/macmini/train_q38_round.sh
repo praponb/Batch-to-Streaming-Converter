@@ -3,7 +3,7 @@
 #   ./webapp/macmini/train_q38_round.sh r1      -> lora_config_q38_9b_r1.yaml, adapters_q38_9b_r1,
 #                                                 benchmark_report_q38_9b_r1.md, ckpt_eval/report_q38_9b_r1_<iters-200>.md
 #                                                 + the new-pattern suite: benchmark_report_np_q38_9b_r1.md, ckpt_eval/report_np_q38_9b_r1_<iters-200>.md
-# ต้องมี ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit ก่อน (สร้างโดย train_q38_9b_v7.sh)
+# ต้องมี ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit ก่อน (สร้างโดย webapp/macmini/setup.sh ขั้น 6) และ .venv-validate (ขั้น 3)
 # รันแบบ detached ให้ site offline:
 #   zsh -o no_bg_nice -c 'UNLOAD_MODEL=1 nohup ./webapp/macmini/train_q38_round.sh r1 > train_q38_9b_r1_all.log 2>&1 &'
 set -uo pipefail
@@ -15,7 +15,7 @@ ADAPTER=./adapters_q38_9b_$TAG
 cd $REPO || exit 1
 export HF_HUB_OFFLINE=1
 [[ -f $CONFIG ]] || { echo "missing $CONFIG"; exit 1; }
-[[ -f $BASE/config.json ]] || { echo "missing $BASE (run train_q38_9b_v7.sh first)"; exit 1; }
+[[ -f $BASE/config.json ]] || { echo "missing $BASE (run webapp/macmini/setup.sh step 6 first)"; exit 1; }
 ITERS=$(sed -n 's/^iters: *//p' $CONFIG)
 CKPT=$(printf '%07d' $(( ITERS - 200 )))
 
@@ -61,8 +61,8 @@ bench $ADAPTER benchmark_report_np_q38_9b_$TAG.md np
 bench ./$C ckpt_eval/report_np_q38_9b_${TAG}_$(( ITERS - 200 )).md np
 
 echo
-echo "== Summary (live: q38 r3, core 20/20, np 3/20)"
-for r in benchmark_report_q38_9b_r3.md benchmark_report_np_q38_r3_omlx.md \
+echo "== Summary (live: q38 v8, core 20/20, np 17/20 in-process)"
+for r in benchmark_report_q38_9b_v8.md benchmark_report_np_q38_9b_v8.md \
          benchmark_report_q38_9b_$TAG.md ckpt_eval/report_q38_9b_${TAG}_$(( ITERS - 200 )).md \
          benchmark_report_np_q38_9b_$TAG.md ckpt_eval/report_np_q38_9b_${TAG}_$(( ITERS - 200 )).md; do
   [[ -f $r ]] && printf '%-48s %-12s fails: %s\n' $r "$(score $r)" "$(fails $r)"
