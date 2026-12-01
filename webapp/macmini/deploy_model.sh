@@ -3,7 +3,7 @@
 # (คะแนน benchmark แบบ in-process สูงกว่าตัวที่เสิร์ฟอยู่ และไม่พลาดเคสที่ตัวนั้นผ่าน)
 #
 #   ./webapp/macmini/deploy_model.sh <base HF repo> <adapter dir> <alias> [--no-thinking]
-#   ./webapp/macmini/deploy_model.sh mlx-community/Qwen2.5-Coder-7B-Instruct-4bit ./adapters_7b_v7 b2s-v7
+#   ./webapp/macmini/deploy_model.sh ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit ./adapters_q38_9b_v8 b2s-q38-v8 --no-thinking
 #   ./webapp/macmini/deploy_model.sh mlx-community/Qwen3.5-9B-MLX-4bit ./adapters_q35_9b_v7 b2s-q35-v7 --no-thinking
 #
 # ขั้นตอน:

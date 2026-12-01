@@ -47,15 +47,10 @@ This repository fine-tunes **Qwen 2.5 Coder** (3B / 7B 4-bit) using QLoRA on App
 
 ```text
 batch2streaming-mlx/
-├── data_v8/                      # Current dataset (v8): data_v7 + session windows, window Top-N, interval joins, non-windowed aggregation,
-│                                 #   PySpark session/sliding windows and dedup, LEFT/multi-dimension joins, filters/HAVING/CASE WHEN/COUNT(DISTINCT)
-├── data_v7/                      # Previous dataset (v7, used by r3 and v7); data_v3–data_v6 are in git history
-├── adapters_7b_v7/               # LoRA adapters trained from scratch on data_v7/ — live 2026-11-30 16:09–22:31 (oMLX alias b2s-v7, unpinned)
-├── adapters_q38_9b_r3/           # Qwen3.8-9B distill LoRA on data_v7, tuning round 3 — live 2026-11-30 22:31 to 2026-12-01 10:24 (b2s-q38-r3, rollback)
+├── data_v8/                      # Training data of the live model: 13 Flink/PySpark patterns incl. session windows, window Top-N,
+│                                 #   interval joins, dedup, LEFT/multi-dimension joins, filters/HAVING/CASE WHEN/COUNT(DISTINCT)
 ├── adapters_q38_9b_v8/           # Qwen3.8-9B distill LoRA on data_v8 — live since 2026-12-01 10:24 (oMLX alias b2s-q38-v8)
 ├── generate_dataset_10k.py       # Multi-pattern synthetic data generator (creates data_v8/)
-├── lora_config_7b_v7.yaml        # Training config for adapters_7b_v7 (Qwen2.5-Coder-7B on data_v7)
-├── lora_config_q38_9b_r3.yaml    # Training config for r3 (Qwen3.8-9B distill, round 3: lr 5e-5 + dropout 0.05); the retired 9B configs are in git history
 ├── lora_config_q38_9b_v8.yaml    # Training config for the live adapter (r3 settings on data_v8, 1000 iterations)
 ├── validate_streaming.py         # Runs generated code through real Flink 1.20 / Spark planners (.venv-validate)
 ├── benchmark.py                  # Validated benchmark: --suite core (in-distribution + held-out, the deploy gate) or --suite np
@@ -63,25 +58,20 @@ batch2streaming-mlx/
 ├── benchmark_report_q38_9b_v8.md       # Live model (Qwen3.8-9B v8), in-process: core 20/20
 ├── benchmark_report_q38_9b_v8_omlx.md  # Live model served by oMLX: core 20/20
 ├── benchmark_report_np_q38_9b_v8*.md   # Live model on the new-pattern suite: 17/20 in-process, 18/20 via oMLX
-├── benchmark_report_np_q38_r3_omlx.md  # r3 on the new-pattern suite via oMLX: 3/20
-├── benchmark_report_q38_9b_r3.md     # Rollback model (Qwen3.8-9B r3), in-process (20/20)
-├── benchmark_report_q38_9b_r3_omlx.md  # Rollback model served by oMLX on the Mac mini (20/20)
-├── benchmark_report_v7.md            # Rollback model (v7), in-process (20/20)
-├── benchmark_report_b2s-v7_omlx.md    # Rollback model served by oMLX (20/20); older reports are in git history
+├── benchmark_report_np_q38_r3_omlx.md  # Previous model (r3) on the new-pattern suite via oMLX: 3/20
+├── train_q38_9b_v8*.log          # Training log of the live adapter
+├── gpu_probe_mm.py               # GPU matmul speed check (see after-reboot.md)
 ├── webapp/                       # Web UI + API for batch2stream.praponb.com
-│   ├── macmini/                  # Mac mini: setup, cutover, oMLX model registry, deploy and training scripts
-│   ├── launchd/                  # LaunchAgents for oMLX (model) and the web app
-│   └── ubuntu/                   # Only the shared tunnel config (the Ubuntu deployment was removed on 2026-12-01; it is in git history)
-├── macmini-m6-migration.md       # Mac mini migration plan and results
-├── PENDING.md                    # Checklist of open items
+│   ├── macmini/                  # Mac mini: setup, daemons, oMLX model registry, deploy, training round, tunnel config
+│   └── launchd/                  # LaunchDaemon plists for oMLX (model) and the web app
+├── PENDING.md                    # Open (optional) items
 ├── after-reboot.md               # Steps after the Mac mini reboots: FileVault and keychain unlock, health checks
-├── model-comparison-and-pending.md  # Link to the model comparison doc + the open PENDING items
-├── CLAUDE.md                     # Operating guide: environments, retraining workflow, deployment, gotchas
-├── WORKLOG.md                    # History of changes, results per model version, open items
+├── CLAUDE.md                     # Operating guide: environments, rollback, retraining workflow, deployment, gotchas
+├── WORKLOG.md                    # History of changes, results per model version
 └── README.md
 ```
 
-Only the live and rollback adapter folders are in the repo; the retired ones (v1–v6, `v6_m6` and the losing 9B candidates) were moved out on 2026-12-01 (their `adapter_config.json` files are in git history, and each `lora_config_*.yaml` keeps its settings). Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B v8 adapter** is not published yet (its weights are only on the Mac mini). The rollback **r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3), and the older v7 adapter is on the [`v7`](../../releases/tag/v7) release. Training checkpoints other than each folder's final `adapters.safetensors` were deleted on 2026-12-01.
+Only the live and rollback adapter folders are in the repo; the retired ones (v1–v6, `v6_m6` and the losing 9B candidates) were moved out on 2026-12-01 (their `adapter_config.json` files are in git history, and each `lora_config_*.yaml` keeps its settings). Model weights are not stored in git (see `.gitignore`): the adapter folders only contain their `adapter_config.json`, and `ckpt_eval/` and `models/` (oMLX symlinks) are local-only. The live **Qwen3.8-9B v8 adapter** is attached to the [`q38-v8` GitHub Release](../../releases/tag/q38-v8). The rollback **r3 adapter** is attached to the [`q38-r3` GitHub Release](../../releases/tag/q38-r3), and the older v7 adapter is on the [`v7`](../../releases/tag/v7) release. Training checkpoints other than each folder's final `adapters.safetensors` were deleted on 2026-12-01.
 
 The v1/v2 prototype files (the `data/`, `data_10k/` and `data_2k_curated/` datasets, `prepare_dataset.py`, the A/B and keyword test scripts, `run_inference.py`, the root `Modelfile` and the fused 3B / GGUF export) were removed on 2026-10-12 because they carried the bugs fixed in v3. They are still in git history (commit `f57d405`).
 
@@ -100,19 +90,19 @@ pip install mlx-lm transformers huggingface-hub
 
 ### 2. Download the Trained Adapter (optional)
 
-To use a trained model without retraining, download its adapter from a GitHub Release (the live v8 adapter is not published yet; `q38-r3` is the rollback). Its base is a local 4-bit conversion of the community `empero-ai/Qwen3.8-9B-Distill`:
+To use the live model without retraining, download its adapter from the GitHub Release (`q38-r3` is the rollback). Its base is a local 4-bit conversion of the community `empero-ai/Qwen3.8-9B-Distill`:
 
 ```bash
-gh release download q38-r3 --pattern 'adapters_q38_9b_r3.zip'
-unzip -o adapters_q38_9b_r3.zip
+gh release download q38-v8 --pattern 'adapters_q38_9b_v8.zip'
+unzip -o adapters_q38_9b_v8.zip
 mlx_lm.convert --hf-path empero-ai/Qwen3.8-9B-Distill --mlx-path ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit -q --q-bits 4 --q-group-size 64
 ```
 
-The previous Qwen2.5-Coder-7B adapter (v7, 20/20) is on the `v7` release (`adapters_7b_v7.zip`).
+Older adapters are on the `q38-r3` release (Qwen3.8-9B r3, core 20/20) and the `v7` release (Qwen2.5-Coder-7B, `adapters_7b_v7.zip`, 20/20).
 
 ### 3. Generate Training Datasets
 
-Generate the multi-pattern dataset (creates `./data_v7` with `train.jsonl`, `valid.jsonl` and `test.jsonl`; seeded, so it is reproducible). `data_v3`–`data_v6` came from earlier versions of this script; they were removed from the working tree on 2026-12-01 and can be restored from git history, e.g. `git checkout 427ec1a -- data_v6`:
+Generate the multi-pattern dataset (creates `./data_v8` with `train.jsonl`, `valid.jsonl` and `test.jsonl`; seeded, so it is reproducible). Earlier datasets came from earlier versions of this script and are in git history (`data_v3`–`data_v6`: `git checkout 427ec1a -- data_v6`; `data_v7`: `git checkout 47c8907 -- data_v7`):
 
 ```bash
 python3 generate_dataset_10k.py
@@ -131,15 +121,17 @@ VIRTUAL_ENV=.venv-validate uv pip install --no-build-isolation-package apache-be
 
 ## Training (QLoRA via MLX)
 
-### 7B Model v7
+### Qwen3.8-9B v8 (live)
 
-Train `Qwen2.5-Coder-7B-Instruct-4bit` from scratch on `data_v7` (LoRA rank 16 on 16 layers, prompt masking, cosine LR schedule, gradient checkpointing, 800 iterations). The live Qwen3.8-9B model uses `lora_config_q38_9b_v8.yaml` (r3's settings on `data_v8`, 1000 iterations; see `CLAUDE.md` for its base model):
+Train the 4-bit Qwen3.8-9B distill from scratch on `data_v8` (LoRA rank 16 on 16 layers, dropout 0.05, prompt masking, learning rate 5e-5 with cosine decay, gradient checkpointing, 1000 iterations; see `CLAUDE.md` for the base model). On the Mac mini this takes about 6.5 s per iteration (about 1 h 50 min); `webapp/macmini/train_q38_round.sh v8` runs the whole round with the site offline:
 
 ```bash
-mlx_lm.lora --config lora_config_7b_v7.yaml
+mlx_lm.lora --config lora_config_q38_9b_v8.yaml
 ```
 
-On a MacBook Air M2 (16GB) this runs at about 55 tok/s, roughly 6.5 s per iteration (about 1 hour 25 minutes). Stop the web app's model server first, since both won't fit in memory.
+### Qwen2.5-Coder-7B v7 and Qwen3.8-9B r3 (previous)
+
+v7 trained `Qwen2.5-Coder-7B-Instruct-4bit` on `data_v7` (16 layers, 800 iterations, about 15 min on the M6). r3 trained the Qwen3.8-9B distill on `data_v7` with the same settings as v8 but 800 iterations. Their configs, reports and logs were removed at the project close (2026-12-01) and are in git history (`git show 47c8907:lora_config_7b_v7.yaml`); their adapters are on the `v7` and `q38-r3` releases.
 
 ### 7B Model v3–v6 (Previous)
 
@@ -159,7 +151,8 @@ On a MacBook Air M2 (16GB) this runs at about 55 tok/s, roughly 6.5 s per iterat
 Generate code for 20 prompts (7 in-distribution, 13 held-out with unseen tables, intervals and phrasing), run each answer through real Flink / Spark planners, and apply per-case semantic checks (required and forbidden patterns):
 
 ```bash
-python3 benchmark.py --adapter ./adapters_7b_v7 --report benchmark_report_v7.md
+python3 benchmark.py --model ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit --no-thinking --adapter ./adapters_q38_9b_v8 --report benchmark_report_q38_9b_v8.md
+python3 benchmark.py --suite np --model ~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit --no-thinking --adapter ./adapters_q38_9b_v8 --report benchmark_report_np_q38_9b_v8.md
 ```
 
 | Adapter | In-distribution | Held-out | Total | Failures |
@@ -220,14 +213,14 @@ B2S_REQUIRE_ACCESS=0 ./webapp/run_web.sh                 # terminal 2, then open
 
 ### Run as services (Mac mini)
 
-`webapp/macmini/setup.sh` installs everything, and `webapp/macmini/cutover.sh` starts the services and the tunnel connector:
+`webapp/macmini/setup.sh` installs the environments, `sudo webapp/macmini/install_daemons.sh` installs the model and web LaunchDaemons, and `webapp/macmini/b2s_service.sh status|model-stop|model-start|web-restart` controls them without sudo:
 
 ```bash
 launchctl list | grep batch2stream                       # model (oMLX) + web
 tail -f ~/Library/Logs/batch2stream-*.log
 ```
 
-The `batch2stream` tunnel runs as its own LaunchDaemon (`com.praponb.cloudflared-batch2stream`) with the config in `webapp/ubuntu/cloudflared-batch2stream.yml`. Run only one connector for it at a time, or several with identical configs.
+The `batch2stream` tunnel runs as its own LaunchDaemon (`com.praponb.cloudflared-batch2stream`) with the config in `webapp/macmini/cloudflared-batch2stream.yml` (copied to `/etc/cloudflared-batch2stream/config.yml`; plist `webapp/macmini/com.praponb.cloudflared-batch2stream.plist`). Run only one connector for it at a time, or several with identical configs.
 
 ## Hardware Benchmarks
 

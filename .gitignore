@@ -6,8 +6,8 @@ __pycache__/
 .venv-validate/
 .venv-omlx/
 
-# Model weights are too large for git. The live adapter (adapters_7b_v6) is published as a
-# GitHub Release asset; each adapter's training config is kept for reference.
+# Model weights are too large for git. The live adapter (adapters_q38_9b_v8) is published as the
+# GitHub Release q38-v8 (older ones: q38-r3, v7); its training config is kept for reference.
 adapters_*/*
 !adapters_*/adapter_config.json
 ckpt_eval/
