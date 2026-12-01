@@ -124,6 +124,21 @@ All times are Bangkok time. Everything ran over SSH from the MacBook.
 - **oMLX memory guard incident (22:25, about 1 min):** registering `b2s-q38-r3` as a third pinned model (next to v6 and v7, 13.55 GB in total) exceeded oMLX's 14 GB prefill ceiling, so every prompt, including the live v7's, returned `prefill_memory_exceeded`. Fixed by unpinning `b2s-v6` (it still loads on demand).
 - **r3 deployed (22:25–22:31).** Through oMLX: **20/20** (`benchmark_report_q38_9b_r3_omlx.md`). `B2S_MODEL_NAME=b2s-q38-r3` from 22:31; the 7 web examples are **7/7 valid** at 31.2 tok/s (7.6–15.1 s each; v7: 35 tok/s). `b2s-v7` stays pinned for rollback. Adapter published as the GitHub Release `q38-r3`.
 
+## 2026-12-01: new-pattern benchmark and the v8 deploy
+
+- **Why:** the core suite only covers the 7 patterns in `data_v7`, where r3 is 20/20. A new suite (`benchmark.py --suite np`, cases in `benchmark_np.py`) tests 20 SQL shapes with no training examples. Every case is validated by Flink/Spark and passes with hand-written answers (`--reference`, 20/20). **r3 scored 3/20 through oMLX.** The worst failures run fine but are wrong: HAVING and extra WHERE filters silently disappear (NF3, NF11, NS4, NS9). Session and sliding windows became tumbling ones, and the rest was invalid code (made-up functions, `countDistinct` on a stream, missing columns).
+- **data_v8** (`generate_dataset_10k.py`): the 7 old generators (re-weighted) plus Flink session windows, window Top-N, interval joins (inner and LEFT), non-windowed aggregation, PySpark session windows and dedup (`dropDuplicatesWithinWatermark`). The old aggregation patterns gain optional extras: business filters (sometimes in a CTE), HAVING, CASE WHEN counts, COUNT(DISTINCT) (`approx_count_distinct` in PySpark) and a second group key. Temporal and stream-static joins gain LEFT and two-dimension variants; PySpark windows gain sliding windows; stream-stream joins gain LEFT OUTER. Checks: 325 sampled answers valid; all 598 HAVING clauses and 588 filters in the answers are kept; no `benchmark_np.py` names in the data; max 765 tokens.
+- **Training** (`lora_config_q38_9b_v8.yaml`: r3's settings, iterations 800 → 1000 for 13 patterns; `train_q38_round.sh` now also runs the np suite): the first run crashed at iteration 791 (07:40, `kIOGPUCommandBufferCallbackErrorOutOfMemory`) 30 s after the GUI app Bionic (LM Studio-based) started a local LLM worker; the site came back on r3 via the script's trap. The rerun (08:04–10:15, about 6.5 s per iteration, val loss 0.010 → 0.002) finished cleanly with Bionic closed.
+
+| Candidate | Core (in-process) | np (in-process) | Through oMLX |
+|---|---|---|---|
+| r3 (live until 10:24) | 20/20 | — | core 20/20, np 3/20 |
+| **v8 final** | **20/20** | **17/20** (NF6, NS4, NS5) | **core 20/20, np 18/20** (NF6, NS5) |
+| v8 iteration 800 | 19/20 (HO12) | 18/20 | — |
+
+- **Deploy gate** (user's rule for this round): core 20/20 with no regressions, np ≥ 10/20 and still passing r3's NF4/NF5/NF10, then oMLX and 7/7 web examples. The final adapter passed; the iteration-800 checkpoint failed core (HO12).
+- **Deployed 10:24:** `b2s-q38-v8` pinned, `b2s-q38-r3` kept pinned as rollback, `b2s-v7` unpinned (still registered) so that only two models are pinned (14 GB guard). The 7 web examples are 7/7 valid at 31.2 tok/s. The adapter is not on a GitHub Release yet (`PENDING.md` item 15).
+
 ## Open items
 
 The prioritized checklist is in `PENDING.md`.

@@ -4,10 +4,10 @@ Operating guide for this repo. History and results are in `WORKLOG.md`; user-fac
 
 **What it is:** QLoRA fine-tuning (live: the community Qwen3.8-9B distill; before that `mlx-community/Qwen2.5-Coder-7B-Instruct-4bit`) to convert batch SQL into Apache Flink SQL and PySpark Structured Streaming. The live model is served privately at https://batch2stream.praponb.com from a **Mac mini M6 (32 GB)** with **oMLX**. The same machine trains models.
 
-## Current state (2026-11-30)
+## Current state (2026-12-01)
 
-- **Live model (since 2026-11-30 22:31 Bangkok):** oMLX alias `b2s-q38-r3` = the local 4-bit `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit` + `adapters_q38_9b_r3` (thinking off), applied unmerged. It scores 20/20 on `benchmark.py`, both in-process and through oMLX, and 7/7 on the web examples, at about 31 tok/s; its iteration-600 checkpoint is 19/20 (HO9). The adapter weights aren't in git; they're on the GitHub Release `q38-r3`.
-- **Rollback:** `b2s-v7` (Qwen2.5-Coder-7B + `adapters_7b_v7`, 20/20, Release `v7`) is still registered and pinned: set `B2S_MODEL_NAME=b2s-v7` in `webapp/serving.env` and run `./webapp/macmini/b2s_service.sh web-restart`. `b2s-v6` is registered but unpinned (loads on demand).
+- **Live model (since 2026-12-01 10:24 Bangkok):** oMLX alias `b2s-q38-v8` = the local 4-bit `~/mlx-models/Qwen3.8-9B-Distill-MLX-4bit` + `adapters_q38_9b_v8` (thinking off), applied unmerged. Trained on `data_v8` (data_v7 + 6 new patterns + business filters / HAVING / CASE WHEN / COUNT(DISTINCT)), r3 settings with 1000 iterations. Core suite 20/20 in-process and through oMLX; new-pattern suite (`--suite np`) 17/20 in-process, 18/20 through oMLX (r3: 3/20); 7/7 web examples at 31.2 tok/s. Its iteration-800 checkpoint is 19/20 core (HO12). **The v8 adapter weights exist only on the mini** (no GitHub Release yet; see `PENDING.md`).
+- **Rollback:** `b2s-q38-r3` (`adapters_q38_9b_r3`, core 20/20, np 3/20, Release `q38-r3`) is registered and pinned: set `B2S_MODEL_NAME=b2s-q38-r3` in `webapp/serving.env` and run `./webapp/macmini/b2s_service.sh web-restart`. `b2s-v7` (Qwen2.5-Coder-7B + `adapters_7b_v7`, Release `v7`) stays registered but **unpinned** since 2026-12-01 (loads on demand).
 - **oMLX memory guard:** the prefill ceiling is pinned at 14 GB. Three pinned models (v6 + v7 + the 9B, 13.55 GB) made oMLX reject **every** prompt with `prefill_memory_exceeded`, including the live one. Keep at most two pinned models, and after any `omlx_settings.py add --pin` send a test prompt to the live alias.
 - **Host:** Mac mini `praponb@192.168.1.50` (`ssh b2s-mini` from the MacBook). Cut over from Ubuntu on 2026-11-30 08:34 Bangkok. The tunnel has one `darwin_arm64` connector.
 - **No Ubuntu fallback any more (removed 2026-12-01):** the Ollama model `batch2stream:v6-q8` and `~/batch2stream/` are deleted on Ubuntu. Its `batch2stream-web` / `cloudflared-batch2stream` units and `/etc/cloudflared-batch2stream` are removed too. Rollback is now only to `b2s-v7` on the mini.
@@ -76,10 +76,10 @@ Run model commands with `HF_HUB_OFFLINE=1`. The base models are in `~/.cache/hug
 
 1. **Data.** Edit `generate_dataset_10k.py`, bump `OUT_DIR` to `./data_vN`, and run `.venv/bin/python generate_dataset_10k.py`. It's seeded, so the output is deterministic.
 2. **Validate a sample.** Build `[{"id","target":"flink"|"pyspark","output":<answer>,"tables":{dim: schema}}]` from the answers in `data_vN/train.jsonl`, then run `.venv-validate/bin/python validate_streaming.py cases.json out.json`. Every sampled answer must be valid. Stream-static cases need `tables` built from `DIM_TABLES`.
-3. **Keep held-out cases unseen.** Names and phrases used by `benchmark.py`'s `HO*` cases must not appear in training data (e.g. `kwh`, `meter_id`, `energy_readings`, `customer_profiles`, `parcel_scans`, `app_sessions`, `pos_sales`, `sold_at`, "consumed from Kafka", "on each side"). Grep `data_vN` for them before training. If a fix needs a held-out case's style, add a *new* held-out case instead.
+3. **Keep held-out cases unseen.** Names and phrases used by `benchmark.py`'s `HO*` cases must not appear in training data (e.g. `kwh`, `meter_id`, `energy_readings`, `customer_profiles`, `parcel_scans`, `app_sessions`, `pos_sales`, `sold_at`, "consumed from Kafka", "on each side"). The same goes for every table/column name in `benchmark_np.py` and for the answers in `benchmark_np_reference.py`. Grep `data_vN` for them before training. If a fix needs a held-out case's style, add a *new* held-out case instead.
 4. **Config.** Copy the previous `lora_config_*.yaml` and change `data` and `adapter_path` (and `model` for another base). Train from scratch: resuming from an older adapter (v4) caused regressions.
 5. **Run detached, with the site offline.** Claude Code background tasks are killed after 2 hours, so use `nohup`. Follow the pattern of `webapp/macmini/train_v6_v7.sh` / `train_q35_v7.sh` (train, benchmark the final adapter and the iteration-600 checkpoint, print a summary), wrapped like `train_all.sh` (unload the model agent, always reload it on exit). Tell the user about the downtime first.
-6. **Compare on the same suite.** If `benchmark.py` gained cases, re-run the live adapter too. **Deploy gate:** deploy only if the new adapter scores higher **and** fails nothing the live one passes. Also check the iteration-600 checkpoint for stability.
+6. **Compare on the same suite.** If `benchmark.py` gained cases, re-run the live adapter too. **Deploy gate:** deploy only if the new adapter scores higher **and** fails nothing the live one passes, on both suites (`core` and `np`). Also check the iteration-(iters−200) checkpoint for stability. `train_q38_round.sh` benchmarks both suites for the final adapter and that checkpoint.
 7. **Deploy:** `webapp/macmini/deploy_model.sh <base> <adapter> <alias> [--no-thinking]`.
    - It registers the alias and restarts oMLX (~1 min offline).
    - It benchmarks the alias through the oMLX API (`benchmark_report_<alias>_omlx.md`). That run must pass the gate too.
@@ -99,6 +99,8 @@ mlx-lm 0.32 prints training progress as a table (iteration, loss, tok/s, tokens)
 - in-process: `--adapter … [--model …] [--no-thinking]`
 - against a server: `--api-url http://127.0.0.1:8080 --api-model <alias> [--no-thinking]`
 - re-validate saved generations: `--from-outputs <report>.md` (reads `<report>.outputs.json`)
+- `--suite core` (default, 20 cases: 7 in-distribution + 13 held-out) or `--suite np` (20 new-pattern cases in `benchmark_np.py`: session windows, window Top-N, HAVING, CASE WHEN, COUNT(DISTINCT), interval joins, CTE filters, non-windowed aggregation, multi-dimension/LEFT joins, sliding windows, dedup). Reports for `np` are named `benchmark_report_np_*.md`.
+- `--suite np --reference`: scores the hand-written answers in `benchmark_np_reference.py` (must stay 20/20; proves each case is passable).
 
 ## After a reboot (Mac mini)
 

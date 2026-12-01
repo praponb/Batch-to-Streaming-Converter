@@ -152,7 +152,7 @@ def time_filter(col, alias=None):
 SQL_KEYWORDS = [
     "SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "PARTITION BY", "LEFT JOIN", "JOIN", "ON", "AND",
     "AS", "COUNT", "SUM", "AVG", "MAX", "MIN", "ROW_NUMBER", "OVER", "DESC", "ASC", "CURRENT_DATE",
-    "INTERVAL", "DAY", "DATE", "BETWEEN",
+    "INTERVAL", "DAY", "DATE", "BETWEEN", "HAVING", "DISTINCT", "CASE", "WHEN", "THEN", "ELSE", "END", "LIMIT", "WITH",
 ]
 
 def style_sql(sql):
@@ -252,17 +252,174 @@ def random_aggs(num_col):
     ]
     return random.choice(options)
 
-def sql_agg(func, col, alias):
-    return f"{func}({col}) AS {alias}"
+def agg_sql_expr(func, col):
+    """func พิเศษ (data_v8): COUNT_DISTINCT (col = ชื่อคอลัมน์), CASE_COUNT (col = (คอลัมน์สถานะ, ค่า))"""
+    if func == "COUNT_DISTINCT":
+        return f"COUNT(DISTINCT {col})"
+    if func == "CASE_COUNT":
+        return f"SUM(CASE WHEN {col[0]} = '{col[1]}' THEN 1 ELSE 0 END)"
+    return f"{func}({col})"
 
-def batch_agg_sql(table, group_col, aggs, time_col):
-    """time_col=None → batch query ไม่มีตัวกรองเวลา"""
-    select = ", ".join([group_col] + [sql_agg(*a) for a in aggs])
-    where = f"WHERE {time_filter(time_col)}\n" if time_col else ""
-    return f"SELECT {select}\nFROM {table}\n{where}GROUP BY {group_col};"
+def sql_agg(func, col, alias):
+    return f"{agg_sql_expr(func, col)} AS {alias}"
 
 def needs_num(aggs):
-    return any(c != "*" for _, c, _ in aggs)
+    return any(f in SPARK_AGG and c != "*" for f, c, _ in aggs)
+
+# ----------------------------------------------------------------------
+# data_v8: ส่วนเสริมของ aggregation — business filter, HAVING, CASE WHEN, COUNT(DISTINCT), group key ที่สอง
+# โมเดล r3 ทิ้ง HAVING / WHERE ที่ไม่ใช่ตัวกรองเวลาแบบเงียบ ๆ จึงต้องมีตัวอย่างที่เก็บไว้ครบ
+# ห้ามใช้ชื่อใน benchmark_np.py (เช่น COMPLETED, DECLINED, REJECT, LATE, OK, region_cd, member_id)
+# ----------------------------------------------------------------------
+FILTER_POOL = [("status_cd", "ACTIVE"), ("state_flag", "VALID"), ("outcome", "SUCCESS"), ("channel", "MOBILE"),
+               ("severity", "HIGH"), ("tx_type", "REFUND"), ("event_type", "PURCHASE"), ("source_sys", "POS")]
+CASE_POOL = [("outcome", "FAILED", "failed_cnt"), ("severity", "CRITICAL", "critical_cnt"), ("event_type", "ERROR", "error_cnt"),
+             ("tx_type", "CHARGEBACK", "chargeback_cnt"), ("delivery_flag", "DELAYED", "delayed_cnt"),
+             ("auth_result", "DENIED", "denied_cnt")]
+DISTINCT_POOL = ["user_ref", "device_ref", "client_id", "visitor_key", "customer_ref", "card_ref"]
+GROUP2_POOL = ["channel_cd", "country_cd", "site_cd", "plan_cd", "os_type", "brand_cd"]
+CTE_NAMES = ["filtered", "base", "valid_rows", "src", "scoped"]
+
+def no_extras():
+    return {"group2": None, "filter": None, "having": None, "cte": None}
+
+def pick_extras(aggs, num_col, p=0.5, allow_group2=True):
+    """สุ่มส่วนเสริม 1–2 อย่าง; คืน (aggs ใหม่, extras) — extras ว่างคือ query แบบเดิมของ data_v7"""
+    ex = no_extras()
+    if random.random() >= p:
+        return list(aggs), ex
+    aggs = list(aggs)
+    kinds = ["filter", "having", "case", "distinct"] + (["group2"] if allow_group2 else [])
+    chosen = random.sample(kinds, k=random.choice([1, 1, 2]))
+    if "case" in chosen:
+        s, v, alias = random.choice(CASE_POOL)
+        aggs.append(("CASE_COUNT", (s, v), alias))
+    if "distinct" in chosen:
+        c = random.choice(DISTINCT_POOL)
+        aggs.append(("COUNT_DISTINCT", c, f"unique_{c}s"))
+    if "group2" in chosen:
+        ex["group2"] = random.choice(GROUP2_POOL)
+    if "filter" in chosen:
+        used = {c[0] for f, c, _ in aggs if f == "CASE_COUNT"}
+        if random.random() < 0.7:
+            col, val = random.choice([x for x in FILTER_POOL if x[0] not in used])
+            ex["filter"] = {"col": col, "type": "STRING", "sql": f"{col} = '{val}'", "spark": f"F.col('{col}') == '{val}'"}
+        else:
+            thr = random.choice([0, 10, 100, 1000])
+            ex["filter"] = {"col": num_col, "type": None, "sql": f"{num_col} > {thr}", "spark": f"F.col('{num_col}') > {thr}"}
+        if random.random() < 0.3:
+            ex["cte"] = random.choice(CTE_NAMES)
+    if "having" in chosen:
+        func, col, alias = random.choice(aggs)
+        if func in ("COUNT", "CASE_COUNT", "COUNT_DISTINCT"):
+            thr = random.choice([1, 2, 3, 5, 10, 20, 50, 100])
+        else:
+            thr = random.choice([100, 500, 1000, 5000])
+        ex["having"] = {"sql": f"{agg_sql_expr(func, col)} > {thr}", "alias": alias, "thr": thr}
+    return aggs, ex
+
+def extra_cols(aggs, ex, num_col, num_type):
+    """คอลัมน์เพิ่มใน source schema ที่ส่วนเสริมต้องใช้ (ไม่ซ้ำกัน)"""
+    cols = []
+    if ex["group2"]:
+        cols.append((ex["group2"], "STRING"))
+    for f, c, _ in aggs:
+        if f == "CASE_COUNT":
+            cols.append((c[0], "STRING"))
+        elif f == "COUNT_DISTINCT":
+            cols.append((c, "STRING"))
+    if ex["filter"]:
+        cols.append((ex["filter"]["col"], ex["filter"]["type"] or num_type))
+    out, seen = [], set()
+    for c in cols:
+        if c[0] not in seen:
+            seen.add(c[0])
+            out.append(c)
+    return out
+
+def merge_cols(base_cols, more):
+    names = {c for c, _ in base_cols}
+    return base_cols + [c for c in more if c[0] not in names]
+
+def batch_agg_sql(table, group_col, aggs, time_col, ex=None):
+    """time_col=None → batch query ไม่มีตัวกรองเวลา; ex=None → แบบเดิมของ data_v7"""
+    ex = ex or no_extras()
+    groups = [group_col] + ([ex["group2"]] if ex["group2"] else [])
+    select = ", ".join(groups + [sql_agg(*a) for a in aggs])
+    having = f"\nHAVING {ex['having']['sql']}" if ex["having"] else ""
+    time_cond = [time_filter(time_col)] if time_col else []
+    if ex["filter"] and ex["cte"]:
+        cte = ex["cte"]
+        where = f"WHERE {' AND '.join(time_cond)}\n" if time_cond else ""
+        return (f"WITH {cte} AS (\n    SELECT *\n    FROM {table}\n    WHERE {ex['filter']['sql']}\n)\n"
+                f"SELECT {select}\nFROM {cte}\n{where}GROUP BY {', '.join(groups)}{having};")
+    conds = ([ex["filter"]["sql"]] if ex["filter"] else []) + time_cond
+    where = f"WHERE {' AND '.join(conds)}\n" if conds else ""
+    return f"SELECT {select}\nFROM {table}\n{where}GROUP BY {', '.join(groups)}{having};"
+
+def extras_requirement_hint(ex, group_col):
+    """บางครั้งบอกเงื่อนไขใน requirement ด้วย (ส่วนใหญ่โมเดลต้องอ่านจาก SQL เอง)"""
+    hints = []
+    if ex["having"] and random.random() < 0.4:
+        hints.append(random.choice([
+            f" Only emit results where {ex['having']['alias']} is above {ex['having']['thr']}.",
+            f" Keep the HAVING condition.",
+        ]))
+    if ex["filter"] and random.random() < 0.3:
+        hints.append(random.choice([" Keep the business filter.", f" Keep the filter on {ex['filter']['col']}."]))
+    return "".join(hints)
+
+def flink_extras_comments(ex):
+    lines = []
+    if ex["filter"]:
+        lines.append(f"-- Keeps the batch filter {ex['filter']['sql']}; only the date filter is replaced by the window")
+    if ex["having"]:
+        lines.append(f"-- HAVING is evaluated per window")
+    return "".join(l + "\n" for l in lines)
+
+def flink_window_select(table, tvf, groups, aggs, ex):
+    """SELECT ... FROM TABLE(<tvf>) [WHERE] GROUP BY ..., window_start, window_end [HAVING]"""
+    select_lines = [f"    {g}," for g in groups] + ["    window_start,", "    window_end,"]
+    select_lines += [f"    {sql_agg(*a)}," for a in aggs]
+    select_lines[-1] = select_lines[-1].rstrip(",")
+    where = f"WHERE {ex['filter']['sql']}\n" if ex["filter"] else ""
+    having = f"\nHAVING {ex['having']['sql']}" if ex["having"] else ""
+    return ("SELECT\n" + "\n".join(select_lines) + "\n"
+            f"FROM TABLE(\n    {tvf}\n)\n{where}"
+            f"GROUP BY {', '.join(groups)}, window_start, window_end{having};")
+
+def spark_agg_expr(func, col, alias):
+    if func == "COUNT_DISTINCT":
+        return f"F.approx_count_distinct('{col}').alias('{alias}')"
+    if func == "CASE_COUNT":
+        return f"F.sum(F.when(F.col('{col[0]}') == '{col[1]}', 1).otherwise(0)).alias('{alias}')"
+    arg = "'*'" if col == "*" else f"'{col}'"
+    return f"F.{SPARK_AGG[func]}({arg}).alias('{alias}')"
+
+def spark_extras_comments(aggs, ex):
+    lines = []
+    if any(f == "COUNT_DISTINCT" for f, _, _ in aggs):
+        lines.append("# Exact COUNT(DISTINCT) is not supported on streaming DataFrames; approx_count_distinct is used instead")
+    if ex["filter"]:
+        lines.append(f"# Keeps the batch filter {ex['filter']['sql']}; only the date filter is replaced by the window")
+    if ex["having"]:
+        lines.append("# The HAVING condition becomes a filter on each window's aggregate")
+    return "".join(l + "\n" for l in lines)
+
+def spark_window_chain(src, time_col, wm, window_expr, groups, aggs, ex, out_var="aggregated"):
+    """events -> [filter] -> watermark -> groupBy(window, ...) -> agg -> [having filter] -> select"""
+    agg_lines = [f"        {spark_agg_expr(*a)}" for a in aggs]
+    out_cols = ", ".join([f"'{g}'" for g in groups] + ["F.col('window.start').alias('window_start')",
+                          "F.col('window.end').alias('window_end')"] + [f"'{a}'" for _, _, a in aggs])
+    pre = f"    .filter({ex['filter']['spark']})\n" if ex["filter"] else ""
+    post = f"    .filter(F.col('{ex['having']['alias']}') > {ex['having']['thr']})\n" if ex["having"] else ""
+    group_args = ", ".join([window_expr] + [f"'{g}'" for g in groups])
+    return (f"{out_var} = ({src}\n{pre}"
+            f"    .withWatermark('{time_col}', '{spark_interval(wm)}')\n"
+            f"    .groupBy({group_args})\n"
+            "    .agg(\n" + ",\n".join(agg_lines) + ")\n"
+            f"{post}"
+            f"    .select({out_cols}))")
 
 # ----------------------------------------------------------------------
 # 1. FLINK PATTERNS
@@ -272,13 +429,14 @@ def gen_flink_tumble():
     base, _, group_col, num_col, num_type, time_col = pick_domain()
     table = batch_table_name(base)
     win = random.choice(WINDOWS)
-    aggs = random_aggs(num_col)
+    aggs, ex = pick_extras(random_aggs(num_col), num_col)
     wm_given = random.random() < 0.75
     wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
     time_given = random.random() < 0.85
 
-    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None)
+    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None, ex)
     time_col = time_col if time_given else ASSUMED_TIME_COL
+    hint = extras_requirement_hint(ex, group_col)
     if wm_given:
         requirement = random.choice([
             f"Requirement: Convert this batch SQL to Apache Flink SQL using a tumbling window of {prompt_interval(win)} "
@@ -290,12 +448,13 @@ def gen_flink_tumble():
         ])
     else:
         requirement = f"Requirement: Convert this batch SQL to Apache Flink SQL using a tumbling window of {prompt_interval(win)}."
+    requirement += hint
     loose = f"Convert to Apache Flink SQL with {describe_interval(win)} tumbling window:" if not wm_given else None
 
     cols = [(group_col, "STRING")] + ([(num_col, num_type)] if needs_num(aggs) else [])
-    select_lines = [f"    {group_col},", "    window_start,", "    window_end,"]
-    select_lines += [f"    {sql_agg(*a)}," for a in aggs]
-    select_lines[-1] = select_lines[-1].rstrip(",")
+    cols = merge_cols(cols, extra_cols(aggs, ex, num_col, num_type))
+    groups = [group_col] + ([ex["group2"]] if ex["group2"] else [])
+    tvf = f"TUMBLE(TABLE {table}, DESCRIPTOR({time_col}), {flink_interval(win)})"
     answer = (
         "```sql\n"
         f"-- Source: Kafka-backed {table} stream with an event-time watermark\n"
@@ -303,11 +462,8 @@ def gen_flink_tumble():
         f"{watermark_comment(wm_given, wm)}"
         f"{flink_kafka_source(table, cols, time_col, wm)}\n\n"
         f"-- {describe_interval(win)} tumbling window aggregation{' (replaces the batch date filter)' if time_given else ''}\n"
-        "SELECT\n" + "\n".join(select_lines) + "\n"
-        "FROM TABLE(\n"
-        f"    TUMBLE(TABLE {table}, DESCRIPTOR({time_col}), {flink_interval(win)})\n"
-        ")\n"
-        f"GROUP BY {group_col}, window_start, window_end;\n"
+        f"{flink_extras_comments(ex)}"
+        f"{flink_window_select(table, tvf, groups, aggs, ex)}\n"
         "```"
     )
     return build_user_prompt(requirement, sql, loose), answer
@@ -316,12 +472,12 @@ def gen_flink_hop():
     base, _, group_col, num_col, num_type, time_col = pick_domain()
     table = batch_table_name(base)
     slide, size = random.choice(HOP_PAIRS)
-    aggs = random_aggs(num_col)
+    aggs, ex = pick_extras(random_aggs(num_col), num_col)
     wm_given = random.random() < 0.8
     wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
     time_given = random.random() < 0.85
 
-    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None)
+    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None, ex)
     time_col = time_col if time_given else ASSUMED_TIME_COL
     wm_text = f" with a watermark delay of {prompt_interval(wm)}" if wm_given else ""
     requirement = random.choice([
@@ -331,12 +487,12 @@ def gen_flink_hop():
         f"slide {prompt_interval(slide)}{wm_text}.",
         f"Requirement: Compute this aggregation over a rolling {describe_interval(size)} window in Apache Flink SQL, "
         f"refreshed every {spark_interval(slide)}{wm_text}.",
-    ])
+    ]) + extras_requirement_hint(ex, group_col)
 
     cols = [(group_col, "STRING")] + ([(num_col, num_type)] if needs_num(aggs) else [])
-    select_lines = [f"    {group_col},", "    window_start,", "    window_end,"]
-    select_lines += [f"    {sql_agg(*a)}," for a in aggs]
-    select_lines[-1] = select_lines[-1].rstrip(",")
+    cols = merge_cols(cols, extra_cols(aggs, ex, num_col, num_type))
+    groups = [group_col] + ([ex["group2"]] if ex["group2"] else [])
+    tvf = f"HOP(TABLE {table}, DESCRIPTOR({time_col}), {flink_interval(slide)}, {flink_interval(size)})"
     answer = (
         "```sql\n"
         f"-- Source: Kafka-backed {table} stream with an event-time watermark\n"
@@ -344,11 +500,8 @@ def gen_flink_hop():
         f"{watermark_comment(wm_given, wm)}"
         f"{flink_kafka_source(table, cols, time_col, wm)}\n\n"
         f"-- Hopping window: {describe_interval(size)} windows that advance every {spark_interval(slide)}\n"
-        "SELECT\n" + "\n".join(select_lines) + "\n"
-        "FROM TABLE(\n"
-        f"    HOP(TABLE {table}, DESCRIPTOR({time_col}), {flink_interval(slide)}, {flink_interval(size)})\n"
-        ")\n"
-        f"GROUP BY {group_col}, window_start, window_end;\n"
+        f"{flink_extras_comments(ex)}"
+        f"{flink_window_select(table, tvf, groups, aggs, ex)}\n"
         "```"
     )
     return build_user_prompt(requirement, sql), answer
@@ -410,34 +563,53 @@ def gen_flink_temporal_join():
     wm_given = random.random() < 0.3
     wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
     time_given = random.random() < 0.75
+    # data_v8: LEFT temporal join และ join สอง dimension
+    left = random.random() < 0.25
+    dim2 = random.choice([x for x in DIM_TABLES if x[1] != key]) if random.random() < 0.25 else None
+    join_kw = "LEFT JOIN" if left else "JOIN"
 
-    select = ", ".join([f"{s}.{row_id}", f"{s}.{num_col}"] + [f"{d}.{a}" for a in attrs])
+    sel = [f"{s}.{row_id}", f"{s}.{num_col}"] + [f"{d}.{a}" for a in attrs]
+    joins = f"{join_kw} {dim} {d} ON {s}.{group_col} = {d}.{key}"
+    if dim2:
+        z = "z"
+        sel.append(f"{z}.{dim2[2]}")
+        joins += f"\n{join_kw} {dim2[0]} {z} ON {s}.{dim2[1]} = {z}.{dim2[1]}"
     where = f"\nWHERE {time_filter(time_col, s)}" if time_given else ""
-    sql = f"SELECT {select}\nFROM {table} {s}\nJOIN {dim} {d} ON {s}.{group_col} = {d}.{key}{where};"
+    sql = f"SELECT {', '.join(sel)}\nFROM {table} {s}\n{joins}{where};"
     time_col = time_col if time_given else ASSUMED_TIME_COL
     wm_text = f" with a watermark of {prompt_interval(wm)}" if wm_given else ""
+    dims_txt = f"{dim} and {dim2[0]}" if dim2 else dim
     requirement = random.choice([
         f"Requirement: Convert this batch enrichment query into an Apache Flink Temporal Table Join{wm_text}.",
-        f"Requirement: Convert this batch dimension lookup into Apache Flink SQL, joining each event with the version of {dim} valid at event time{wm_text}.",
-        f"Requirement: Enrich the {table} stream in Apache Flink SQL with the {dim} attributes that were valid when each event happened{wm_text}.",
+        f"Requirement: Convert this batch dimension lookup into Apache Flink SQL, joining each event with the version of {dims_txt} valid at event time{wm_text}.",
+        f"Requirement: Enrich the {table} stream in Apache Flink SQL with the {dims_txt} attributes that were valid when each event happened{wm_text}.",
     ])
+    if left and random.random() < 0.5:
+        requirement += random.choice([" Keep every event even when no dimension row matches.",
+                                      f" Events without a matching {dim} row must still be emitted."])
 
-    cols = [(row_id, "STRING"), (group_col, "STRING"), (num_col, num_type)]
-    out_select = ",\n".join([f"    {s}.{row_id}", f"    {s}.{num_col}"] + [f"    {d}.{a}" for a in attrs])
+    cols = [(row_id, "STRING"), (group_col, "STRING"), (num_col, num_type)] + ([(dim2[1], "STRING")] if dim2 else [])
+    out_sel = [f"    {x}" for x in sel]
+    dim_tables = f"-- Versioned dimension table: changelog of {dim} keyed by {key}\n{flink_versioned_dim(dim, key, [attr1, attr2])}\n\n"
+    join_lines = f"{join_kw} {dim} FOR SYSTEM_TIME AS OF {s}.{time_col} AS {d}\n    ON {s}.{group_col} = {d}.{key}"
+    if dim2:
+        dim_tables += (f"-- Versioned dimension table: changelog of {dim2[0]} keyed by {dim2[1]}\n"
+                       f"{flink_versioned_dim(dim2[0], dim2[1], [dim2[2], dim2[3]])}\n\n")
+        join_lines += f"\n{join_kw} {dim2[0]} FOR SYSTEM_TIME AS OF {s}.{time_col} AS z\n    ON {s}.{dim2[1]} = z.{dim2[1]}"
+    kind = ("LEFT temporal join: events without a matching dimension row are kept with NULLs" if left
+            else f"temporal join: each event is enriched with the {dims_txt} row{'s' if dim2 else ''} valid at {time_col}")
     answer = (
         "```sql\n"
         f"-- Fact stream: Kafka-backed {table} with an event-time watermark\n"
         f"{missing_time_note('--', time_given)}"
         f"{watermark_comment(wm_given, wm)}"
         f"{flink_kafka_source(table, cols, time_col, wm)}\n\n"
-        f"-- Versioned dimension table: changelog of {dim} keyed by {key}\n"
-        f"{flink_versioned_dim(dim, key, [attr1, attr2])}\n\n"
-        f"-- Event-time temporal join: each event is enriched with the {dim} row valid at {time_col}\n"
+        f"{dim_tables}"
+        f"-- Event-time {kind}\n"
         "SELECT\n"
-        f"{out_select}\n"
+        + ",\n".join(out_sel) + "\n"
         f"FROM {table} AS {s}\n"
-        f"JOIN {dim} FOR SYSTEM_TIME AS OF {s}.{time_col} AS {d}\n"
-        f"    ON {s}.{group_col} = {d}.{key};\n"
+        f"{join_lines};\n"
         "```"
     )
     return build_user_prompt(requirement, sql), answer
@@ -482,34 +654,53 @@ def gen_pyspark_window_agg():
     base, _, group_col, num_col, num_type, time_col = pick_domain()
     table = batch_table_name(base)
     win = random.choice(WINDOWS)
-    aggs = random_aggs(num_col)
+    # data_v8: 30% เป็น sliding window (window(time, size, slide))
+    sliding = random.random() < 0.3
+    slide, size = random.choice(HOP_PAIRS)
+    aggs, ex = pick_extras(random_aggs(num_col), num_col)
     wm_given = random.random() < 0.8
     wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
     time_given = random.random() < 0.85
 
-    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None)
+    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None, ex)
     time_col = time_col if time_given else ASSUMED_TIME_COL
-    if wm_given:
+    wm_text = prompt_interval(wm, upper=False)
+    if sliding:
+        wm_part = f" and {wm_text} watermark" if wm_given else ""
+        requirement = random.choice([
+            f"Requirement: Convert this batch aggregation into PySpark Structured Streaming with a sliding window of "
+            f"{prompt_interval(size, upper=False)} that slides every {prompt_interval(slide, upper=False)}{wm_part}.",
+            f"Requirement: Convert this batch aggregation into PySpark Structured Streaming using {describe_interval(size)} "
+            f"hopping windows advancing every {spark_interval(slide)}{wm_part}.",
+            f"Requirement: Compute this aggregation in PySpark Structured Streaming over a rolling {describe_interval(size)} "
+            f"window, refreshed every {spark_interval(slide)}{wm_part}.",
+        ])
+        loose = None
+    elif wm_given:
         requirement = random.choice([
             f"Requirement: Convert this batch aggregation into PySpark Structured Streaming with a {prompt_interval(win, upper=False)} "
-            f"tumbling window and {prompt_interval(wm, upper=False)} watermark.",
+            f"tumbling window and {wm_text} watermark.",
             f"Requirement: Migrate this daily batch aggregation to PySpark Structured Streaming with a watermark delay of "
-            f"{prompt_interval(wm, upper=False)} and window duration of {prompt_interval(win, upper=False)}.",
+            f"{wm_text} and window duration of {prompt_interval(win, upper=False)}.",
             f"Requirement: Run this aggregation continuously in PySpark Structured Streaming using {describe_interval(win)} "
             f"tumbling windows; allow {spark_interval(wm)} for late events.",
         ])
+        loose = None
     else:
         requirement = (f"Requirement: Convert this batch aggregation into PySpark Structured Streaming with a "
                        f"{prompt_interval(win, upper=False)} tumbling window.")
-    loose = f"Convert to PySpark Structured Streaming with {describe_interval(win)} windows:" if not wm_given else None
+        loose = f"Convert to PySpark Structured Streaming with {describe_interval(win)} windows:"
+    requirement += extras_requirement_hint(ex, group_col)
 
     cols = [(group_col, "STRING")] + ([(num_col, num_type)] if needs_num(aggs) else [])
-    agg_lines = []
-    for func, col, alias in aggs:
-        arg = "'*'" if col == "*" else f"'{col}'"
-        agg_lines.append(f"        F.{SPARK_AGG[func]}({arg}).alias('{alias}')")
-    out_cols = ", ".join([f"'{group_col}'", "F.col('window.start').alias('window_start')",
-                          "F.col('window.end').alias('window_end')"] + [f"'{a}'" for _, _, a in aggs])
+    cols = merge_cols(cols, extra_cols(aggs, ex, num_col, num_type))
+    groups = [group_col] + ([ex["group2"]] if ex["group2"] else [])
+    if sliding:
+        window_expr = f"F.window('{time_col}', '{spark_interval(size)}', '{spark_interval(slide)}')"
+        win_comment = f"# {describe_interval(size)} sliding windows that advance every {spark_interval(slide)}; the watermark bounds state for late events\n"
+    else:
+        window_expr = f"F.window('{time_col}', '{spark_interval(win)}')"
+        win_comment = f"# {describe_interval(win)} tumbling window; the watermark bounds state for late events\n"
     wm_note = "" if wm_given else f"# No watermark delay was specified; using {spark_interval(wm)} of allowed lateness.\n"
     answer = (
         "```python\n"
@@ -519,13 +710,10 @@ def gen_pyspark_window_agg():
         f"# Source: Kafka topic with JSON events\n"
         f"{missing_time_note('#', time_given)}"
         f"{spark_kafka_reader('events', table, spark_schema(cols, time_col))}\n\n"
-        f"# {describe_interval(win)} tumbling window; the watermark bounds state for late events\n"
+        f"{win_comment}"
         f"{wm_note}"
-        "aggregated = (events\n"
-        f"    .withWatermark('{time_col}', '{spark_interval(wm)}')\n"
-        f"    .groupBy(F.window('{time_col}', '{spark_interval(win)}'), '{group_col}')\n"
-        "    .agg(\n" + ",\n".join(agg_lines) + ")\n"
-        f"    .select({out_cols}))\n\n"
+        f"{spark_extras_comments(aggs, ex)}"
+        f"{spark_window_chain('events', time_col, wm, window_expr, groups, aggs, ex)}\n\n"
         f"{spark_parquet_sink('aggregated', f'{base}_windowed')}\n"
         "```"
     )
@@ -573,13 +761,16 @@ def gen_pyspark_stream_stream_join():
     # ช่วงเวลา join: ระบุใน batch SQL, ใน requirement, หรือใช้ค่า default
     gap_mode = random.choice(["sql", "requirement", "default"] if time_given else ["requirement", "default"])
     gap = random.choice(JOIN_GAPS) if gap_mode != "default" else DEFAULT_JOIN_GAP
+    # data_v8: 25% เป็น LEFT OUTER join (ตัวกรองเวลาฝั่งขวาใน WHERE จะทำให้กลายเป็น inner จึงกรองเฉพาะฝั่งซ้าย)
+    left = random.random() < 0.25
     on = f"{a}.{key} = {b}.{key}"
     where = f"\nWHERE {time_filter(l_time, a)}\n  AND {time_filter(r_time, b)}" if time_given else ""
+    if gap_mode == "sql" or (left and time_given):
+        where = f"\nWHERE {time_filter(l_time, a)}"
     if gap_mode == "sql":
         on += (f"\n AND {b}.{r_time} BETWEEN {a}.{l_time} AND {a}.{l_time} + INTERVAL '{gap[0]}' {gap[1]}")
-        where = f"\nWHERE {time_filter(l_time, a)}"
     select = ", ".join([f"{a}.{c}" for c, _ in l_sel] + [f"{b}.{c}" for c, _ in r_sel])
-    sql = (f"SELECT {select}\nFROM {l_tbl} {a}\nJOIN {r_tbl} {b}\n  ON {on}{where};")
+    sql = (f"SELECT {select}\nFROM {l_tbl} {a}\n{'LEFT JOIN' if left else 'JOIN'} {r_tbl} {b}\n  ON {on}{where};")
 
     wm_text = join_watermark_text(wm) if wm_given else ""
     gap_text = f" Match {r_tbl} events that occur within {spark_interval(gap)} after the {l_tbl} event." if gap_mode == "requirement" else ""
@@ -601,6 +792,14 @@ def gen_pyspark_stream_stream_join():
         f"Requirement: Join these two Kafka streams with PySpark Structured Streaming instead of running the batch join{wm_text}.{gap_text}",
         f"Requirement: {l_tbl} and {r_tbl} now arrive in real time. Replace this batch join with a PySpark stream-stream join{wm_text}.{gap_text}",
     ])
+    if left:
+        keep = random.choice([f" {l_tbl} rows without a match must still be emitted.", " Unmatched rows from the left side must be kept.", ""])
+        requirement = random.choice([
+            f"Requirement: Convert this batch LEFT JOIN into a PySpark Stream-to-Stream left outer join{wm_text}.{gap_text}{keep}",
+            f"Requirement: Both {l_tbl} and {r_tbl} arrive as Kafka streams. Convert this batch left join into a PySpark "
+            f"Structured Streaming left outer join{wm_text}.{gap_text}{keep}",
+            f"Requirement: Rewrite this LEFT JOIN as a PySpark stream-stream join between the {l_tbl} and {r_tbl} event streams{wm_text}.{gap_text}{keep}",
+        ])
 
     notes = []
     if not time_given:
@@ -620,7 +819,8 @@ def gen_pyspark_stream_stream_join():
         f"{spark_kafka_reader(f'{l_tbl}_events', l_tbl, spark_schema(l_schema, l_time))}\n\n"
         f"{spark_kafka_reader(f'{r_tbl}_events', r_tbl, spark_schema(r_schema, r_time))}\n\n"
         f"# Watermarks on both sides plus a time-bounded condition let Spark drop old join state\n"
-        f"{note_text}"
+        + (f"# Left outer join: a {l_tbl} row without a match is emitted with NULLs once the watermark passes its time bound\n" if left else "")
+        + f"{note_text}"
         f"{a}_stream = {l_tbl}_events.withWatermark('{l_time}', '{spark_interval(wm)}').alias('{a}')\n"
         f"{b}_stream = {r_tbl}_events.withWatermark('{r_time}', '{spark_interval(wm)}').alias('{b}')\n\n"
         f"joined = ({a}_stream.join(\n"
@@ -630,7 +830,7 @@ def gen_pyspark_stream_stream_join():
         f"            {b}.{r_time} >= {a}.{l_time} AND\n"
         f"            {b}.{r_time} <= {a}.{l_time} + interval {spark_interval(gap)}\n"
         "        \"\"\"),\n"
-        "        'inner')\n"
+        f"        '{'left_outer' if left else 'inner'}')\n"
         f"    .select({out_cols}))\n\n"
         f"{spark_parquet_sink('joined', f'{l_tbl}_{r_tbl}_joined')}\n"
         "```"
@@ -645,32 +845,341 @@ def gen_pyspark_stream_static_join():
     s, d = random.choice([("s", "d"), ("f", "d"), ("e", "m")])
     left = random.random() < 0.4
     attrs = [attr1, attr2] if random.random() < 0.5 else [attr1]
+    # data_v8: 30% join สอง dimension
+    dim2 = random.choice([x for x in DIM_TABLES if x[1] != key]) if random.random() < 0.3 else None
 
     join_kw = "LEFT JOIN" if left else "JOIN"
-    select = ", ".join([f"{s}.{row_id}", f"{s}.{num_col}"] + [f"{d}.{a}" for a in attrs])
-    sql = f"SELECT {select}\nFROM {table} {s}\n{join_kw} {dim} {d} ON {s}.{group_col} = {d}.{key};"
-    requirement = random.choice([
-        "Requirement: Convert this batch enrichment query into PySpark Structured Streaming by joining the live stream with a static dimension table.",
-        f"Requirement: Convert this batch query into PySpark Structured Streaming, enriching the {base} stream with the static {dim} table.",
-        f"Requirement: Look up {dim} for each incoming {base} event in PySpark Structured Streaming (the dimension is a static table).",
-    ])
+    sel = [f"{s}.{row_id}", f"{s}.{num_col}"] + [f"{d}.{a}" for a in attrs] + ([f"z.{dim2[2]}"] if dim2 else [])
+    joins = f"{join_kw} {dim} {d} ON {s}.{group_col} = {d}.{key}"
+    if dim2:
+        joins += f"\n{join_kw} {dim2[0]} z ON {s}.{dim2[1]} = z.{dim2[1]}"
+    sql = f"SELECT {', '.join(sel)}\nFROM {table} {s}\n{joins};"
+    if dim2:
+        requirement = random.choice([
+            "Requirement: Convert this batch enrichment query into PySpark Structured Streaming by joining the live stream with two static dimension tables.",
+            f"Requirement: Convert this batch query into PySpark Structured Streaming, enriching the {base} stream with the static {dim} and {dim2[0]} tables.",
+            f"Requirement: Look up {dim} and {dim2[0]} for each incoming {base} event in PySpark Structured Streaming (both dimensions are static tables).",
+        ])
+    else:
+        requirement = random.choice([
+            "Requirement: Convert this batch enrichment query into PySpark Structured Streaming by joining the live stream with a static dimension table.",
+            f"Requirement: Convert this batch query into PySpark Structured Streaming, enriching the {base} stream with the static {dim} table.",
+            f"Requirement: Look up {dim} for each incoming {base} event in PySpark Structured Streaming (the dimension is a static table).",
+        ])
 
     join_type = "left_outer" if left else "inner"
-    out_cols = ", ".join([f"F.col('{s}.{row_id}')", f"F.col('{s}.{num_col}')"] + [f"F.col('{d}.{a}')" for a in attrs])
+    out_cols = ", ".join([f"F.col('{x}')" for x in sel])
+    schema = [(row_id, 'STRING'), (group_col, 'STRING'), (num_col, num_type)] + ([(dim2[1], 'STRING')] if dim2 else [])
+    dim_reads = f"{dim}_df = spark.read.table('{dim}')"
+    join_chain = f"    .join({dim}_df.alias('{d}'), F.col('{s}.{group_col}') == F.col('{d}.{key}'), '{join_type}')\n"
+    if dim2:
+        dim_reads += f"\n{dim2[0]}_df = spark.read.table('{dim2[0]}')"
+        join_chain += f"    .join({dim2[0]}_df.alias('z'), F.col('{s}.{dim2[1]}') == F.col('z.{dim2[1]}'), '{join_type}')\n"
     answer = (
         "```python\n"
         "from pyspark.sql import SparkSession\n"
         "from pyspark.sql import functions as F\n\n"
         f"spark = SparkSession.builder.appName('{base}_enrichment').getOrCreate()\n\n"
         f"# Source: Kafka topic with JSON events\n"
-        f"{spark_kafka_reader(f'{base}_stream', table, spark_schema([(row_id, 'STRING'), (group_col, 'STRING'), (num_col, num_type)]))}\n\n"
-        f"# Static dimension table (re-read each micro-batch, so updates are picked up)\n"
-        f"{dim}_df = spark.read.table('{dim}')\n\n"
-        f"# Stream-to-static {join_type.replace('_', ' ')} join (same semantics as the batch {join_kw})\n"
+        f"{spark_kafka_reader(f'{base}_stream', table, spark_schema(schema))}\n\n"
+        f"# Static dimension table{'s' if dim2 else ''} (re-read each micro-batch, so updates are picked up)\n"
+        f"{dim_reads}\n\n"
+        f"# Stream-to-static {join_type.replace('_', ' ')} join{'s' if dim2 else ''} (same semantics as the batch {join_kw})\n"
         f"enriched = ({base}_stream.alias('{s}')\n"
-        f"    .join({dim}_df.alias('{d}'), F.col('{s}.{group_col}') == F.col('{d}.{key}'), '{join_type}')\n"
+        f"{join_chain}"
         f"    .select({out_cols}))\n\n"
         f"{spark_parquet_sink('enriched', f'{base}_enriched')}\n"
+        "```"
+    )
+    return build_user_prompt(requirement, sql), answer
+
+# ----------------------------------------------------------------------
+# 2b. DATA_V8 PATTERNS (ไม่มีใน data_v7): session window, window Top-N, interval join,
+#     non-windowed aggregation, PySpark session window, PySpark dedup
+# ----------------------------------------------------------------------
+SESSION_GAPS = [(5, "MINUTE"), (10, "MINUTE"), (15, "MINUTE"), (30, "MINUTE"), (45, "MINUTE"), (1, "HOUR")]
+
+def flink_kafka_source_plain(table, cols):
+    """Kafka source ไม่มี event time (สำหรับ aggregation แบบไม่มี window)"""
+    col_lines = [f"    {name} {FLINK_TYPES[typ]}" for name, typ in cols]
+    return (
+        f"CREATE TABLE {table} (\n" + ",\n".join(col_lines) + "\n"
+        f") WITH (\n"
+        f"    'connector' = 'kafka',\n"
+        f"    'topic' = '{table}',\n"
+        f"    'properties.bootstrap.servers' = '{KAFKA_BOOTSTRAP}',\n"
+        f"    'properties.group.id' = '{table}_streaming',\n"
+        f"    'scan.startup.mode' = 'latest-offset',\n"
+        f"    'format' = 'json'\n"
+        f");"
+    )
+
+def gen_flink_session():
+    base, _, group_col, num_col, num_type, time_col = pick_domain()
+    table = batch_table_name(base)
+    gap = random.choice(SESSION_GAPS)
+    aggs, ex = pick_extras(random_aggs(num_col), num_col, p=0.35, allow_group2=False)
+    wm_given = random.random() < 0.8
+    wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
+    time_given = random.random() < 0.85
+
+    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None, ex)
+    time_col = time_col if time_given else ASSUMED_TIME_COL
+    wm_text = f" and a watermark of {prompt_interval(wm)}" if wm_given else ""
+    requirement = random.choice([
+        f"Requirement: Convert this batch SQL to Apache Flink SQL using session windows with a {prompt_interval(gap)} inactivity gap per {group_col}{wm_text}.",
+        f"Requirement: In Apache Flink SQL, group each {group_col}'s events into sessions that close after {spark_interval(gap)} of inactivity{wm_text}.",
+        f"Requirement: Rewrite this batch aggregation as an Apache Flink SQL session window job (gap {prompt_interval(gap)}){wm_text}.",
+    ]) + extras_requirement_hint(ex, group_col)
+
+    cols = [(group_col, "STRING")] + ([(num_col, num_type)] if needs_num(aggs) else [])
+    cols = merge_cols(cols, extra_cols(aggs, ex, num_col, num_type))
+    tvf = f"SESSION(TABLE {table} PARTITION BY {group_col}, DESCRIPTOR({time_col}), {flink_interval(gap)})"
+    answer = (
+        "```sql\n"
+        f"-- Source: Kafka-backed {table} stream with an event-time watermark\n"
+        f"{missing_time_note('--', time_given)}"
+        f"{watermark_comment(wm_given, wm)}"
+        f"{flink_kafka_source(table, cols, time_col, wm)}\n\n"
+        f"-- Session window per {group_col}: a session closes after {spark_interval(gap)} without events\n"
+        f"{flink_extras_comments(ex)}"
+        f"{flink_window_select(table, tvf, [group_col], aggs, ex)}\n"
+        "```"
+    )
+    return build_user_prompt(requirement, sql), answer
+
+def gen_flink_topn():
+    base, _, group_col, num_col, num_type, time_col = pick_domain()
+    table = batch_table_name(base)
+    win = random.choice(WINDOWS[1:])
+    k = random.choice([1, 2, 3, 3, 5, 5, 10])
+    by_count = random.random() < 0.35
+    agg_expr = "COUNT(*)" if by_count else random.choice([f"SUM({num_col})", f"MAX({num_col})", f"AVG({num_col})"])
+    alias = random.choice(["event_cnt", "hits"]) if by_count else random.choice([f"total_{num_col}", "score_val", "metric_val"])
+    part = random.choice(GROUP2_POOL) if random.random() < 0.3 else None
+    wm_given = random.random() < 0.75
+    wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
+    rn = random.choice(["rn", "rnk", "row_num"])
+
+    tf = time_filter(time_col)
+    if part is None and random.random() < 0.35:
+        sql = (f"SELECT {group_col}, {agg_expr} AS {alias}\nFROM {table}\nWHERE {tf}\n"
+               f"GROUP BY {group_col}\nORDER BY {alias} DESC\nLIMIT {k};")
+    else:
+        pb = f"PARTITION BY {part} " if part else ""
+        pcols = f"{part}, " if part else ""
+        sql = (f"SELECT {pcols}{group_col}, {alias} FROM (\n    SELECT {pcols}{group_col}, {agg_expr} AS {alias},\n"
+               f"           ROW_NUMBER() OVER ({pb}ORDER BY {agg_expr} DESC) AS {rn}\n    FROM {table}\n    WHERE {tf}\n"
+               f"    GROUP BY {pcols}{group_col}\n) t\nWHERE {rn} <= {k};")
+    per = f" per {part}" if part else ""
+    wm_text = f" Use a watermark of {prompt_interval(wm)}." if wm_given else ""
+    requirement = random.choice([
+        f"Requirement: Convert this batch report to Apache Flink SQL: for every {prompt_interval(win)} tumbling window, return the top {k} {group_col} values{per} by {alias}.{wm_text}",
+        f"Requirement: Convert this batch Top-N query into an Apache Flink SQL window Top-N over {describe_interval(win)} tumbling windows.{wm_text}",
+        f"Requirement: In Apache Flink SQL, emit the {k} highest {alias} {group_col}s{per} for each {describe_interval(win)} window.{wm_text}",
+    ])
+
+    cols = [(group_col, "STRING")] + ([(part, "STRING")] if part else []) + ([] if by_count else [(num_col, num_type)])
+    pcols = f"{part}, " if part else ""
+    answer = (
+        "```sql\n"
+        f"-- Source: Kafka-backed {table} stream with an event-time watermark\n"
+        f"{watermark_comment(wm_given, wm)}"
+        f"{flink_kafka_source(table, cols, time_col, wm)}\n\n"
+        f"-- Window Top-N: aggregate per {describe_interval(win)} tumbling window, then rank inside each window{per}\n"
+        f"SELECT window_start, window_end, {pcols}{group_col}, {alias}\n"
+        "FROM (\n"
+        f"    SELECT *, ROW_NUMBER() OVER (PARTITION BY window_start, window_end{', ' + part if part else ''} ORDER BY {alias} DESC) AS {rn}\n"
+        "    FROM (\n"
+        f"        SELECT window_start, window_end, {pcols}{group_col}, {agg_expr} AS {alias}\n"
+        f"        FROM TABLE(TUMBLE(TABLE {table}, DESCRIPTOR({time_col}), {flink_interval(win)}))\n"
+        f"        GROUP BY window_start, window_end, {pcols}{group_col}\n"
+        "    )\n"
+        ")\n"
+        f"WHERE {rn} <= {k};\n"
+        "```"
+    )
+    return build_user_prompt(requirement, sql), answer
+
+def gen_flink_interval_join():
+    (l_tbl, l_val, l_type, l_time), (r_tbl, r_val, r_type, r_time), key = random.choice(JOIN_PAIRS)
+    if random.random() < 0.5:
+        (l_tbl, l_val, l_type, l_time), (r_tbl, r_val, r_type, r_time) = (r_tbl, r_val, r_type, r_time), (l_tbl, l_val, l_type, l_time)
+    if random.random() < 0.3:
+        l_val, l_type = random.choice(NUM_POOL + STR_VAL_POOL)
+    if random.random() < 0.3:
+        r_val, r_type = random.choice([v for v in NUM_POOL + STR_VAL_POOL if v[0] != l_val])
+    if random.random() < 0.2:
+        l_time, r_time = random.sample(TIME_POOL, 2)
+    l_id = JOIN_ROW_IDS[l_tbl]
+    l_tbl, r_tbl = batch_table_name(l_tbl), batch_table_name(r_tbl)
+    a, b = random.choice([("a", "b"), ("l", "r"), ("o", "s"), ("x", "y")])
+    wm_given = random.random() < 0.8
+    wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
+    left = random.random() < 0.2
+    gap_mode = random.choice(["sql", "requirement", "default"])
+    gap = random.choice(JOIN_GAPS) if gap_mode != "default" else DEFAULT_JOIN_GAP
+
+    l_sel = [(l_id, "STRING"), (l_val, l_type)] if l_id else [(key, "STRING"), (l_val, l_type)]
+    r_sel = [(r_val, r_type)]
+    on = f"{a}.{key} = {b}.{key}"
+    if gap_mode == "sql":
+        on += f"\n AND {b}.{r_time} BETWEEN {a}.{l_time} AND {a}.{l_time} + INTERVAL '{gap[0]}' {gap[1]}"
+        where = f"\nWHERE {time_filter(l_time, a)}"
+    else:
+        where = f"\nWHERE {time_filter(l_time, a)}" + ("" if left else f"\n  AND {time_filter(r_time, b)}")
+    select = ", ".join([f"{a}.{c}" for c, _ in l_sel] + [f"{b}.{c}" for c, _ in r_sel])
+    sql = f"SELECT {select}\nFROM {l_tbl} {a}\n{'LEFT JOIN' if left else 'JOIN'} {r_tbl} {b}\n  ON {on}{where};"
+
+    w = prompt_interval(wm)
+    wm_text = random.choice([f" Use a watermark of {w} on both streams.", f" Both streams use a {w} watermark.", ""]) if wm_given else ""
+    gap_text = f" A {r_tbl} event matches if it occurs within {prompt_interval(gap)} after the {l_tbl} event." if gap_mode == "requirement" else ""
+    keep = f" {l_tbl} rows without a match must still be emitted." if left and random.random() < 0.6 else ""
+    requirement = random.choice([
+        f"Requirement: Convert this batch join into an Apache Flink SQL interval join between two Kafka streams.{gap_text}{wm_text}{keep}",
+        f"Requirement: {l_tbl} and {r_tbl} are both Kafka topics. Rewrite this batch join as a streaming Apache Flink SQL join.{gap_text}{wm_text}{keep}",
+        f"Requirement: Join the {l_tbl} and {r_tbl} event streams in Apache Flink SQL instead of running this batch join.{gap_text}{wm_text}{keep}",
+    ])
+
+    l_schema = [(key, "STRING")] + [c for c in l_sel if c[0] != key]
+    r_schema = [(key, "STRING")] + r_sel
+    notes = []
+    if not wm_given:
+        notes.append(f"-- No watermark delay was specified; using {describe_interval(wm)} allowed lateness on both streams.")
+    if gap_mode == "default":
+        notes.append(f"-- No join time range was specified; matching {r_tbl} events within {spark_interval(gap)} after the {l_tbl} event.")
+    note_text = ("\n".join(notes) + "\n") if notes else ""
+    cond = f"{b}.{r_time} BETWEEN {a}.{l_time} AND {a}.{l_time} + {flink_interval(gap)}"
+    if left:
+        join_sql = f"FROM {l_tbl} {a}\nLEFT JOIN {r_tbl} {b}\n    ON {a}.{key} = {b}.{key}\n    AND {cond};"
+        kind = f"-- Interval LEFT join: the time bound lets Flink expire state; unmatched {l_tbl} rows are emitted with NULLs\n"
+    else:
+        join_sql = f"FROM {l_tbl} {a}\nJOIN {r_tbl} {b}\n    ON {a}.{key} = {b}.{key}\nWHERE {cond};"
+        kind = "-- Interval join: the time bound lets Flink expire join state as the watermarks advance\n"
+    out_cols = ",\n".join([f"    {a}.{c}" for c, _ in l_sel] + [f"    {b}.{c}" for c, _ in r_sel])
+    answer = (
+        "```sql\n"
+        f"-- Sources: two Kafka-backed streams with event-time watermarks\n"
+        f"{note_text}"
+        f"{flink_kafka_source(l_tbl, l_schema, l_time, wm)}\n\n"
+        f"{flink_kafka_source(r_tbl, r_schema, r_time, wm)}\n\n"
+        f"{kind}"
+        f"SELECT\n{out_cols}\n"
+        f"{join_sql}\n"
+        "```"
+    )
+    return build_user_prompt(requirement, sql), answer
+
+def gen_flink_running_agg():
+    base, _, group_col, num_col, num_type, _ = pick_domain()
+    table = batch_table_name(base)
+    aggs, ex = pick_extras(random_aggs(num_col), num_col, p=0.45)
+    sql = batch_agg_sql(table, group_col, aggs, None, ex)
+    requirement = random.choice([
+        "Requirement: Convert this batch SQL to Apache Flink SQL as a continuously updating aggregation with no time windows.",
+        f"Requirement: Keep these results up to date in real time with Apache Flink SQL: running totals per {group_col} since the job started, no windows.",
+        f"Requirement: Turn this batch query into an Apache Flink SQL streaming query that updates each {group_col}'s result as new events arrive, without windowing.",
+        "Requirement: Convert this batch SQL to a non-windowed Apache Flink SQL streaming aggregation.",
+    ]) + extras_requirement_hint(ex, group_col)
+
+    cols = [(group_col, "STRING")] + ([(num_col, num_type)] if needs_num(aggs) else [])
+    cols = merge_cols(cols, extra_cols(aggs, ex, num_col, num_type))
+    groups = [group_col] + ([ex["group2"]] if ex["group2"] else [])
+    select_lines = [f"    {g}," for g in groups] + [f"    {sql_agg(*a_)}," for a_ in aggs]
+    select_lines[-1] = select_lines[-1].rstrip(",")
+    where = f"WHERE {ex['filter']['sql']}\n" if ex["filter"] else ""
+    having = f"\nHAVING {ex['having']['sql']}" if ex["having"] else ""
+    answer = (
+        "```sql\n"
+        f"-- Source: Kafka-backed {table} stream (no event time needed: there is no window)\n"
+        f"{flink_kafka_source_plain(table, cols)}\n\n"
+        "-- Non-windowed aggregation: Flink keeps one row of state per key and emits an update whenever it changes,\n"
+        "-- so write the result to an upsert sink (e.g. upsert-kafka or a JDBC table with a primary key)\n"
+        f"{flink_extras_comments(ex).replace('; only the date filter is replaced by the window', '').replace(' per window', ' on every update')}"
+        "SELECT\n" + "\n".join(select_lines) + "\n"
+        f"FROM {table}\n{where}"
+        f"GROUP BY {', '.join(groups)}{having};\n"
+        "```"
+    )
+    return build_user_prompt(requirement, sql), answer
+
+def gen_pyspark_session():
+    base, _, group_col, num_col, num_type, time_col = pick_domain()
+    table = batch_table_name(base)
+    gap = random.choice(SESSION_GAPS)
+    aggs, ex = pick_extras(random_aggs(num_col), num_col, p=0.35, allow_group2=False)
+    wm_given = random.random() < 0.8
+    wm = random.choice(WATERMARKS) if wm_given else DEFAULT_WATERMARK
+    time_given = random.random() < 0.85
+
+    sql = batch_agg_sql(table, group_col, aggs, time_col if time_given else None, ex)
+    time_col = time_col if time_given else ASSUMED_TIME_COL
+    wm_text = f" and a {prompt_interval(wm, upper=False)} watermark" if wm_given else ""
+    requirement = random.choice([
+        f"Requirement: Convert this batch aggregation into PySpark Structured Streaming using session windows with a {prompt_interval(gap, upper=False)} gap{wm_text}.",
+        f"Requirement: In PySpark Structured Streaming, group each {group_col}'s events into sessions that end after {spark_interval(gap)} of inactivity{wm_text}.",
+        f"Requirement: Rewrite this batch query as a PySpark Structured Streaming session window aggregation (gap {spark_interval(gap)}){wm_text}.",
+    ]) + extras_requirement_hint(ex, group_col)
+
+    cols = [(group_col, "STRING")] + ([(num_col, num_type)] if needs_num(aggs) else [])
+    cols = merge_cols(cols, extra_cols(aggs, ex, num_col, num_type))
+    window_expr = f"F.session_window('{time_col}', '{spark_interval(gap)}')"
+    wm_note = "" if wm_given else f"# No watermark delay was specified; using {spark_interval(wm)} of allowed lateness.\n"
+    chain = spark_window_chain("events", time_col, wm, window_expr, [group_col], aggs, ex, out_var="sessions")
+    chain = chain.replace("F.col('window.start')", "F.col('session_window.start')").replace("F.col('window.end')", "F.col('session_window.end')")
+    answer = (
+        "```python\n"
+        "from pyspark.sql import SparkSession\n"
+        "from pyspark.sql import functions as F\n\n"
+        f"spark = SparkSession.builder.appName('{base}_sessions').getOrCreate()\n\n"
+        f"# Source: Kafka topic with JSON events\n"
+        f"{missing_time_note('#', time_given)}"
+        f"{spark_kafka_reader('events', table, spark_schema(cols, time_col))}\n\n"
+        f"# Session window per {group_col}: a session closes after {spark_interval(gap)} without events\n"
+        f"{wm_note}"
+        f"{spark_extras_comments(aggs, ex)}"
+        f"{chain}\n\n"
+        f"{spark_parquet_sink('sessions', f'{base}_sessions')}\n"
+        "```"
+    )
+    return build_user_prompt(requirement, sql), answer
+
+def gen_pyspark_dedup():
+    base, row_id, group_col, num_col, num_type, time_col = pick_domain()
+    table = batch_table_name(base)
+    wm_given = random.random() < 0.8
+    wm = random.choice(WATERMARKS + [(10, "MINUTE"), (30, "MINUTE"), (1, "HOUR")]) if wm_given else DEFAULT_WATERMARK
+    sel = f"{row_id}, {group_col}, {num_col}, {time_col}"
+    tf = time_filter(time_col)
+    if random.random() < 0.6:
+        sql = f"SELECT DISTINCT {sel}\nFROM {table}\nWHERE {tf};"
+    else:
+        sql = (f"SELECT {sel}\nFROM (\n    SELECT {sel},\n           ROW_NUMBER() OVER (PARTITION BY {row_id} ORDER BY {time_col}) AS dup_rank\n"
+               f"    FROM {table}\n    WHERE {tf}\n) t\nWHERE dup_rank = 1;")
+    w = prompt_interval(wm, upper=False)
+    wm_text = f", tolerating {w} of late data" if wm_given else ""
+    requirement = random.choice([
+        f"Requirement: Convert this batch deduplication into PySpark Structured Streaming. Duplicate events share the same {row_id}{wm_text}.",
+        f"Requirement: Kafka may deliver {table} events more than once. Drop duplicate {row_id}s in PySpark Structured Streaming{wm_text}.",
+        f"Requirement: Remove repeated {table} events by {row_id} in a PySpark Structured Streaming job{wm_text}.",
+    ])
+
+    cols = [(row_id, "STRING"), (group_col, "STRING"), (num_col, num_type)]
+    wm_note = "" if wm_given else f"# No watermark delay was specified; using {spark_interval(wm)}.\n"
+    answer = (
+        "```python\n"
+        "from pyspark.sql import SparkSession\n"
+        "from pyspark.sql import functions as F\n\n"
+        f"spark = SparkSession.builder.appName('{base}_dedup').getOrCreate()\n\n"
+        f"# Source: Kafka topic with JSON events\n"
+        f"{spark_kafka_reader('events', table, spark_schema(cols, time_col))}\n\n"
+        f"# Streaming deduplication by {row_id}: a repeat that arrives within the watermark delay is dropped,\n"
+        "# and Spark discards the dedup state once the watermark passes\n"
+        f"{wm_note}"
+        "deduped = (events\n"
+        f"    .withWatermark('{time_col}', '{spark_interval(wm)}')\n"
+        f"    .dropDuplicatesWithinWatermark(['{row_id}']))\n\n"
+        f"{spark_parquet_sink('deduped', f'{base}_deduped')}\n"
         "```"
     )
     return build_user_prompt(requirement, sql), answer
@@ -680,13 +1189,20 @@ def gen_pyspark_stream_static_join():
 # ----------------------------------------------------------------------
 
 GENERATORS = [
-    ("flink_tumble", gen_flink_tumble, 0.18),
-    ("flink_hop", gen_flink_hop, 0.12),
-    ("flink_dedup", gen_flink_dedup, 0.12),
-    ("flink_temporal_join", gen_flink_temporal_join, 0.12),
-    ("pyspark_window", gen_pyspark_window_agg, 0.18),
-    ("pyspark_stream_stream", gen_pyspark_stream_stream_join, 0.15),
-    ("pyspark_stream_static", gen_pyspark_stream_static_join, 0.13),
+    ("flink_tumble", gen_flink_tumble, 0.12),
+    ("flink_hop", gen_flink_hop, 0.07),
+    ("flink_dedup", gen_flink_dedup, 0.08),
+    ("flink_temporal_join", gen_flink_temporal_join, 0.09),
+    ("pyspark_window", gen_pyspark_window_agg, 0.13),
+    ("pyspark_stream_stream", gen_pyspark_stream_stream_join, 0.10),
+    ("pyspark_stream_static", gen_pyspark_stream_static_join, 0.08),
+    # data_v8
+    ("flink_session", gen_flink_session, 0.05),
+    ("flink_topn", gen_flink_topn, 0.05),
+    ("flink_interval_join", gen_flink_interval_join, 0.05),
+    ("flink_running_agg", gen_flink_running_agg, 0.04),
+    ("pyspark_session", gen_pyspark_session, 0.05),
+    ("pyspark_dedup", gen_pyspark_dedup, 0.05),
 ]
 
 def generate_samples(total_count):
@@ -716,7 +1232,7 @@ def write_jsonl(path, rows):
 
 def main():
     TOTAL = 10000
-    OUT_DIR = "./data_v7"
+    OUT_DIR = "./data_v8"
     random.seed(SEED)
 
     print(f"Generating {TOTAL} synthetic examples across Flink and PySpark patterns...")
